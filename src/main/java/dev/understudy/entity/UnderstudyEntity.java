@@ -1,0 +1,155 @@
+package dev.understudy.entity;
+
+import dev.understudy.UnderstudyMod;
+import dev.understudy.director.Director;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.OpenDoorGoal;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
+import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The body the Understudy wears. It renders with the skin of the cast member it is playing
+ * (looked up client-side from the tab list by {@link #getCastId()}).
+ */
+public class UnderstudyEntity extends PathfinderMob {
+    private static final EntityDataAccessor<Optional<UUID>> CAST_ID =
+            SynchedEntityData.defineId(UnderstudyEntity.class, EntityDataSerializers.OPTIONAL_UUID);
+    private static final EntityDataAccessor<Boolean> TRUE_FORM =
+            SynchedEntityData.defineId(UnderstudyEntity.class, EntityDataSerializers.BOOLEAN);
+
+    /** Server-side only. When set, this body exists for exactly one player (Act III scenes). */
+    @Nullable private UUID onlyVisibleTo;
+
+    public UnderstudyEntity(EntityType<? extends PathfinderMob> type, Level level) {
+        super(type, level);
+        setPersistenceRequired();
+        if (getNavigation() instanceof GroundPathNavigation nav) {
+            nav.setCanOpenDoors(true);
+        }
+    }
+
+    public static AttributeSupplier.Builder createAttributes() {
+        return Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH, 20.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.25)
+                .add(Attributes.FOLLOW_RANGE, 64.0);
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(CAST_ID, Optional.empty());
+        builder.define(TRUE_FORM, false);
+    }
+
+    @Override
+    protected void registerGoals() {
+        // Walks like a player through doors and closes them behind itself. Routes come from the Director.
+        goalSelector.addGoal(1, new OpenDoorGoal(this, true));
+    }
+
+    public void setCast(UUID castId, String castName) {
+        entityData.set(CAST_ID, Optional.of(castId));
+        setCustomName(Component.literal(castName));
+        setCustomNameVisible(true);
+    }
+
+    public Optional<UUID> getCastId() {
+        return entityData.get(CAST_ID);
+    }
+
+    /**
+     * Makes this body private to one player. Must be called before the entity is added to the level:
+     * the server then never sends it to anyone else. It is also silent (no footsteps others could hear),
+     * can't push anyone, and won't open doors (a door swinging on its own would be seen by everyone).
+     */
+    public void setOnlyVisibleTo(UUID viewer) {
+        onlyVisibleTo = viewer;
+        setSilent(true);
+        if (getNavigation() instanceof GroundPathNavigation nav) nav.setCanOpenDoors(false);
+    }
+
+    public boolean isPrivate() {
+        return onlyVisibleTo != null;
+    }
+
+    public boolean isVisibleTo(ServerPlayer player) {
+        return onlyVisibleTo == null || onlyVisibleTo.equals(player.getUUID());
+    }
+
+    /**
+     * Drops the costume: a blank, faceless body a little too tall for a player, holding its script.
+     * Its borrowed name disappears with the costume.
+     */
+    public void revealTrueForm() {
+        entityData.set(TRUE_FORM, true);
+        setCustomName(null);
+        setCustomNameVisible(false);
+        setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
+                new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK));
+        getNavigation().stop();
+    }
+
+    public boolean isTrueForm() {
+        return entityData.get(TRUE_FORM);
+    }
+
+    @Override
+    public boolean broadcastToPlayer(ServerPlayer player) {
+        if (onlyVisibleTo == null) return super.broadcastToPlayer(player);
+        return player.getUUID().equals(onlyVisibleTo);
+    }
+
+    @Override
+    public boolean isPushable() {
+        return onlyVisibleTo == null && super.isPushable();
+    }
+
+    @Override
+    protected void doPush(Entity entity) {
+        if (onlyVisibleTo == null) super.doPush(entity);
+    }
+
+    /** Never written to disk: a stand-in only exists for the length of one performance. */
+    @Override
+    public boolean shouldBeSaved() {
+        return false;
+    }
+
+    @Override
+    public boolean removeWhenFarAway(double distanceToClosestPlayer) {
+        return false;
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        // /kill and the void still remove it; the Director notices it's gone and wraps up the scene.
+        if (source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return super.hurt(source, amount);
+        // Only a player hitting it counts as being "touched". Falls, fire, cactus and stray arrows do nothing.
+        if (!level().isClientSide() && source.getEntity() instanceof net.minecraft.world.entity.player.Player) {
+            Director director = UnderstudyMod.director();
+            if (director != null) director.onStandInTouched(this);
+        }
+        return false;
+    }
+
+    @Override
+    public boolean isInvulnerableTo(DamageSource source) {
+        return !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY) && super.isInvulnerableTo(source);
+    }
+}

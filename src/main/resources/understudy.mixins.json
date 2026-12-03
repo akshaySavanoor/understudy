@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.understudy.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["PlayerInfoUpdatePacketAccessor", "BlockItemMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

@@ -1,0 +1,166 @@
+package dev.understudy.data;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Everything the Understudy has learned about one player. Lives only in the world save. */
+public class CastMember {
+    public static final int MAX_LINES = 400;
+    public static final int MAX_CELLS_PER_DIMENSION = 300;
+    public static final int MAX_BUILD_SITES = 24;
+
+    public final UUID id;
+    public String name;
+    public boolean consentAsked;
+    public boolean chatConsent;
+    public boolean habitsConsent;
+    public boolean voiceConsent;
+    @Nullable public String skinValue;
+    @Nullable public String skinSignature;
+    public long samples;
+    public final List<String> lines = new ArrayList<>();
+    /** dimension id -> cell key -> {x, y, z, visits} */
+    public final Map<String, Map<Long, int[]>> cells = new HashMap<>();
+    public final Map<String, Integer> palette = new HashMap<>();
+    public final Deque<BuildSite> buildSites = new ArrayDeque<>();
+
+    public record BuildSite(String dimension, BlockPos pos) {}
+
+    public CastMember(UUID id, String name) {
+        this.id = id;
+        this.name = name;
+    }
+
+    public boolean isCast() {
+        return habitsConsent;
+    }
+
+    /** Wipes everything learned. Consent answers are kept so the player isn't asked again. */
+    public void forgetLearned() {
+        skinValue = null;
+        skinSignature = null;
+        samples = 0;
+        lines.clear();
+        cells.clear();
+        palette.clear();
+        buildSites.clear();
+    }
+
+    public void addLine(String line) {
+        lines.add(line);
+        while (lines.size() > MAX_LINES) lines.remove(0);
+    }
+
+    public void addSample(String dimension, BlockPos pos) {
+        samples++;
+        Map<Long, int[]> dim = cells.computeIfAbsent(dimension, d -> new HashMap<>());
+        long key = ((long) (pos.getX() >> 2) << 32) | ((pos.getZ() >> 2) & 0xffffffffL);
+        int[] cell = dim.get(key);
+        if (cell != null) {
+            cell[0] = pos.getX();
+            cell[1] = pos.getY();
+            cell[2] = pos.getZ();
+            cell[3]++;
+            return;
+        }
+        if (dim.size() >= MAX_CELLS_PER_DIMENSION) {
+            Long weakest = null;
+            int weakestVisits = Integer.MAX_VALUE;
+            for (Map.Entry<Long, int[]> e : dim.entrySet()) {
+                if (e.getValue()[3] < weakestVisits) {
+                    weakestVisits = e.getValue()[3];
+                    weakest = e.getKey();
+                }
+            }
+            if (weakest != null) dim.remove(weakest);
+        }
+        dim.put(key, new int[]{pos.getX(), pos.getY(), pos.getZ(), 1});
+    }
+
+    public void addPlacement(String blockId, String dimension, BlockPos pos) {
+        palette.merge(blockId, 1, Integer::sum);
+        for (BuildSite site : buildSites) {
+            if (site.dimension().equals(dimension) && site.pos().distManhattan(pos) < 8) return;
+        }
+        buildSites.addFirst(new BuildSite(dimension, pos.immutable()));
+        while (buildSites.size() > MAX_BUILD_SITES) buildSites.removeLast();
+    }
+
+    public CompoundTag save() {
+        CompoundTag tag = new CompoundTag();
+        tag.putUUID("id", id);
+        tag.putString("name", name);
+        tag.putBoolean("asked", consentAsked);
+        tag.putBoolean("chat", chatConsent);
+        tag.putBoolean("habits", habitsConsent);
+        tag.putBoolean("voice", voiceConsent);
+        if (skinValue != null) tag.putString("skin", skinValue);
+        if (skinSignature != null) tag.putString("skinSig", skinSignature);
+        tag.putLong("samples", samples);
+
+        ListTag lineTags = new ListTag();
+        for (String l : lines) lineTags.add(StringTag.valueOf(l));
+        tag.put("lines", lineTags);
+
+        ListTag cellTags = new ListTag();
+        cells.forEach((dim, map) -> map.values().forEach(c -> {
+            CompoundTag ct = new CompoundTag();
+            ct.putString("d", dim);
+            ct.putIntArray("c", c);
+            cellTags.add(ct);
+        }));
+        tag.put("cells", cellTags);
+
+        CompoundTag paletteTag = new CompoundTag();
+        palette.forEach(paletteTag::putInt);
+        tag.put("palette", paletteTag);
+
+        ListTag siteTags = new ListTag();
+        for (BuildSite s : buildSites) {
+            CompoundTag st = new CompoundTag();
+            st.putString("d", s.dimension());
+            st.putLong("p", s.pos().asLong());
+            siteTags.add(st);
+        }
+        tag.put("sites", siteTags);
+        return tag;
+    }
+
+    public static CastMember load(CompoundTag tag) {
+        CastMember m = new CastMember(tag.getUUID("id"), tag.getString("name"));
+        m.consentAsked = tag.getBoolean("asked");
+        m.chatConsent = tag.getBoolean("chat");
+        m.habitsConsent = tag.getBoolean("habits");
+        m.voiceConsent = tag.getBoolean("voice");
+        if (tag.contains("skin")) m.skinValue = tag.getString("skin");
+        if (tag.contains("skinSig")) m.skinSignature = tag.getString("skinSig");
+        m.samples = tag.getLong("samples");
+        for (Tag t : tag.getList("lines", Tag.TAG_STRING)) m.lines.add(t.getAsString());
+        for (Tag t : tag.getList("cells", Tag.TAG_COMPOUND)) {
+            CompoundTag ct = (CompoundTag) t;
+            int[] c = ct.getIntArray("c");
+            if (c.length != 4) continue;
+            long key = ((long) (c[0] >> 2) << 32) | ((c[2] >> 2) & 0xffffffffL);
+            m.cells.computeIfAbsent(ct.getString("d"), d -> new HashMap<>()).put(key, c);
+        }
+        CompoundTag paletteTag = tag.getCompound("palette");
+        for (String k : paletteTag.getAllKeys()) m.palette.put(k, paletteTag.getInt(k));
+        for (Tag t : tag.getList("sites", Tag.TAG_COMPOUND)) {
+            CompoundTag st = (CompoundTag) t;
+            m.buildSites.addLast(new BuildSite(st.getString("d"), BlockPos.of(st.getLong("p"))));
+        }
+        return m;
+    }
+}

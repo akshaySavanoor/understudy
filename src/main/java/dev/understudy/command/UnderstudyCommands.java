@@ -1,0 +1,232 @@
+package dev.understudy.command;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.understudy.UnderstudyMod;
+import dev.understudy.data.CastMember;
+import dev.understudy.data.Intensity;
+import dev.understudy.data.PlaybillBook;
+import dev.understudy.data.UnderstudyData;
+import dev.understudy.director.Director;
+import dev.understudy.director.SplitCast;
+import dev.understudy.voice.Voice;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.Filterable;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.WrittenBookContent;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
+import java.util.Optional;
+
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+/**
+ * /understudy consent|forget|status are for every player.
+ * cue/playbill/intensity/enabled are operator-only "stage manager" tools; their feedback is
+ * shown only to whoever ran them, so a creator can cue scares without tipping off friends.
+ */
+public final class UnderstudyCommands {
+    private UnderstudyCommands() {}
+
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(literal("understudy")
+                .then(literal("consent")
+                        .then(literal("all").executes(c -> consent(c, true, true)))
+                        .then(literal("habits").executes(c -> consent(c, false, true)))
+                        .then(literal("none").executes(c -> consent(c, false, false)))
+                        .then(literal("voice")
+                                .then(literal("on").executes(c -> voice(c, true)))
+                                .then(literal("off").executes(c -> voice(c, false)))))
+                .then(literal("forget").then(literal("me").executes(UnderstudyCommands::forget)))
+                .then(literal("status").executes(UnderstudyCommands::status))
+                .then(literal("cue").requires(s -> s.hasPermission(2))
+                        .then(literal("standin").then(argument("cast", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                        director(c).data().cast.values().stream().filter(CastMember::isCast).map(m -> m.name), b))
+                                .executes(UnderstudyCommands::cueStandIn)))
+                        .then(literal("scene").then(argument("viewer", EntityArgument.player())
+                                .then(argument("cast", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                                director(c).data().cast.values().stream().filter(CastMember::isCast).map(m -> m.name), b))
+                                        .executes(c -> cueScene(c, null))
+                                        .then(argument("kind", StringArgumentType.word())
+                                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                                        Arrays.stream(SplitCast.Kind.values()).map(SplitCast.Kind::id), b))
+                                                .executes(c -> cueScene(c, StringArgumentType.getString(c, "kind")))))))
+                        .then(literal("curtain").then(argument("cast", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                        director(c).data().cast.values().stream().filter(CastMember::isCast).map(m -> m.name), b))
+                                .executes(UnderstudyCommands::cueCurtain)))
+                        .then(literal("end").executes(c -> {
+                            director(c).splitCast().end("cut by stage manager");
+                            director(c).endShow("cut by stage manager");
+                            c.getSource().sendSuccess(() -> Component.literal("Curtain."), false);
+                            return 1;
+                        })))
+                .then(literal("playbill").requires(s -> s.hasPermission(2)).executes(UnderstudyCommands::playbill))
+                .then(literal("intensity").requires(s -> s.hasPermission(2))
+                        .then(argument("level", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                        Arrays.stream(Intensity.values()).map(Intensity::id), b))
+                                .executes(UnderstudyCommands::intensity)))
+                .then(literal("enabled").requires(s -> s.hasPermission(2))
+                        .then(argument("value", BoolArgumentType.bool()).executes(c -> {
+                            UnderstudyData data = director(c).data();
+                            data.enabled = BoolArgumentType.getBool(c, "value");
+                            data.setDirty();
+                            c.getSource().sendSuccess(() -> Component.literal("Understudy " + (data.enabled ? "enabled." : "disabled.")), false);
+                            return 1;
+                        }))));
+    }
+
+    private static Director director(CommandContext<CommandSourceStack> c) {
+        Director d = UnderstudyMod.director();
+        if (d == null) throw new IllegalStateException("Understudy is not running");
+        return d;
+    }
+
+    private static int consent(CommandContext<CommandSourceStack> c, boolean chat, boolean habits) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        director(c).setConsent(player, chat, habits);
+        String msg = habits
+                ? (chat ? "You joined the cast. The Understudy will learn your chat style and habits."
+                        : "You joined the cast (habits only). The Understudy will never speak as you.")
+                : "You declined. Nothing about you is recorded, and the Understudy will never play you.";
+        c.getSource().sendSuccess(() -> Component.literal(msg + " Change anytime: /understudy consent all|habits|none, /understudy forget me"), false);
+        return 1;
+    }
+
+    private static int voice(CommandContext<CommandSourceStack> c, boolean on) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        boolean result = director(c).setVoiceConsent(player, on);
+        String msg;
+        if (on && !result) msg = "Join the cast first (/understudy consent all or habits), then allow voice.";
+        else if (on) msg = (Voice.available() ? "" : "Simple Voice Chat isn't installed on this server, so nothing will be recorded yet. ")
+                + "Voice allowed: the Understudy may keep up to 16 short clips of your proximity voice (never groups or whispers). /understudy consent voice off deletes them.";
+        else msg = "Voice off. All stored clips of your voice were deleted.";
+        c.getSource().sendSuccess(() -> Component.literal(msg), false);
+        return 1;
+    }
+
+    private static int forget(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        director(c).forget(player);
+        c.getSource().sendSuccess(() -> Component.literal("Everything the Understudy learned about you was deleted, and you are no longer in the cast."), false);
+        return 1;
+    }
+
+    private static int status(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        CastMember m = director(c).data().cast.get(player.getUUID());
+        if (m == null || !m.isCast()) {
+            c.getSource().sendSuccess(() -> Component.literal("You are not in the cast. Nothing about you is recorded."), false);
+            return 1;
+        }
+        int cells = m.cells.values().stream().mapToInt(java.util.Map::size).sum();
+        c.getSource().sendSuccess(() -> Component.literal(String.format(
+                "In the cast (chat: %s, voice: %s). Stored about you: %d chat lines, %d places, %d block types, %d build sites, %d movement samples, %d voice clips.",
+                m.chatConsent ? "yes" : "no", m.voiceConsent ? "yes" : "no", m.lines.size(), cells, m.palette.size(),
+                m.buildSites.size(), m.samples, Voice.CLIPS.clipCount(m.id))), false);
+        return 1;
+    }
+
+    private static int cueStandIn(CommandContext<CommandSourceStack> c) {
+        String name = StringArgumentType.getString(c, "cast");
+        Director d = director(c);
+        Optional<CastMember> member = d.data().byName(name);
+        if (member.isEmpty()) {
+            c.getSource().sendFailure(Component.literal("No cast member called " + name + "."));
+            return 0;
+        }
+        String error = d.startStandIn(member.get(), true);
+        if (error != null) {
+            c.getSource().sendFailure(Component.literal(error));
+            return 0;
+        }
+        c.getSource().sendSuccess(() -> Component.literal("Places, everyone. The Understudy is playing " + member.get().name + "."), false);
+        return 1;
+    }
+
+    private static int cueScene(CommandContext<CommandSourceStack> c, String kindId) throws CommandSyntaxException {
+        ServerPlayer viewer = EntityArgument.getPlayer(c, "viewer");
+        String name = StringArgumentType.getString(c, "cast");
+        Director d = director(c);
+        Optional<CastMember> member = d.data().byName(name);
+        if (member.isEmpty()) {
+            c.getSource().sendFailure(Component.literal("No cast member called " + name + "."));
+            return 0;
+        }
+        SplitCast.Kind kind = null;
+        if (kindId != null) {
+            try {
+                kind = SplitCast.Kind.valueOf(kindId.toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                c.getSource().sendFailure(Component.literal("Use watch, whisper, evidence or voice."));
+                return 0;
+            }
+        }
+        String error = d.splitCast().start(viewer, member.get(), kind, true);
+        if (error != null) {
+            c.getSource().sendFailure(Component.literal(error));
+            return 0;
+        }
+        c.getSource().sendSuccess(() -> Component.literal("Scene cued: only " + viewer.getGameProfile().getName()
+                + " will see " + member.get().name + "."), false);
+        return 1;
+    }
+
+    private static int intensity(CommandContext<CommandSourceStack> c) {
+        String raw = StringArgumentType.getString(c, "level");
+        try {
+            Intensity level = Intensity.parse(raw);
+            UnderstudyData data = director(c).data();
+            data.intensity = level;
+            data.setDirty();
+            c.getSource().sendSuccess(() -> Component.literal("Intensity set to " + level.id() + "."), false);
+            return 1;
+        } catch (IllegalArgumentException e) {
+            c.getSource().sendFailure(Component.literal("Use subtle, standard or creator."));
+            return 0;
+        }
+    }
+
+    private static int playbill(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        ItemStack book = PlaybillBook.create(director(c).data());
+        if (!player.getInventory().add(book)) player.drop(book, false);
+        c.getSource().sendSuccess(() -> Component.literal("The Playbill is in your inventory."), false);
+        return 1;
+    }
+
+    private static int cueCurtain(CommandContext<CommandSourceStack> c) {
+        String name = StringArgumentType.getString(c, "cast");
+        Director d = director(c);
+        Optional<CastMember> member = d.data().byName(name);
+        if (member.isEmpty()) {
+            c.getSource().sendFailure(Component.literal("No cast member called " + name + "."));
+            return 0;
+        }
+        String error = d.startStandIn(member.get(), true, true);
+        if (error != null) {
+            c.getSource().sendFailure(Component.literal(error));
+            return 0;
+        }
+        c.getSource().sendSuccess(() -> Component.literal("Final act. The Understudy goes on as " + member.get().name
+                + " and will not log off this time."), false);
+        return 1;
+    }
+}

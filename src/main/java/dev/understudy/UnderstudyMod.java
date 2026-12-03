@@ -1,0 +1,95 @@
+package dev.understudy;
+
+import dev.understudy.command.UnderstudyCommands;
+import dev.understudy.director.Director;
+import dev.understudy.entity.UnderstudyEntity;
+import dev.understudy.item.SpotlightItem;
+import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import dev.understudy.net.FakeChatPayload;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class UnderstudyMod implements ModInitializer {
+    public static final String MOD_ID = "understudy";
+    public static final Logger LOG = LoggerFactory.getLogger("Understudy");
+
+    public static final EntityType<UnderstudyEntity> UNDERSTUDY = Registry.register(
+            BuiltInRegistries.ENTITY_TYPE,
+            id("understudy"),
+            EntityType.Builder.<UnderstudyEntity>of(UnderstudyEntity::new, MobCategory.MISC)
+                    .sized(0.6F, 1.8F)
+                    .eyeHeight(1.62F)
+                    .clientTrackingRange(10)
+                    .build("understudy"));
+
+    public static final Item SPOTLIGHT = Registry.register(BuiltInRegistries.ITEM, id("spotlight"),
+            new SpotlightItem(new Item.Properties().stacksTo(1)));
+
+    @Nullable
+    private static Director director;
+
+    public static ResourceLocation id(String path) {
+        return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
+    }
+
+    /** The director for the running server, or null when no server is running. */
+    @Nullable
+    public static Director director() {
+        return director;
+    }
+
+    @Override
+    public void onInitialize() {
+        FabricDefaultAttributeRegistry.register(UNDERSTUDY, UnderstudyEntity.createAttributes());
+        PayloadTypeRegistry.playS2C().register(FakeChatPayload.TYPE, FakeChatPayload.CODEC);
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(entries -> entries.accept(SPOTLIGHT));
+
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> director = new Director(server));
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            if (director != null) director.shutdown();
+            director = null;
+        });
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (director != null) director.tick();
+        });
+
+        // INIT runs before vanilla announces the join, so a stand-in can bow out first.
+        ServerPlayConnectionEvents.INIT.register((handler, server) -> {
+            if (director != null) director.onPlayerConnecting(handler.getPlayer());
+        });
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            if (director != null) director.onPlayerJoined(handler.getPlayer());
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            if (director != null) director.onPlayerLeft(handler.getPlayer());
+        });
+
+        // Only public chat is learned. /msg, /tell and other commands never reach this event.
+        ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
+            if (director != null) director.onPublicChat(sender, message.signedContent());
+        });
+
+        // Block placements are learned in BlockItemMixin, after a placement actually succeeds.
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+                UnderstudyCommands.register(dispatcher));
+
+        LOG.info("Understudy loaded. The cast is assembling.");
+    }
+}

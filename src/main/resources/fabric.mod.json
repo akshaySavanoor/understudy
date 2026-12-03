@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "understudy",
+  "version": "${version}",
+  "name": "Understudy",
+  "description": "A horror mod for friend groups. With each player's consent, the Understudy learns how they chat, where they walk, what they build with and (with Simple Voice Chat, if allowed) short clips of their voice - then plays them while they're offline, or shows one friend something nobody else sees. All data stays in the world folder. No AI, nothing uploaded.",
+  "authors": [
+    "Understudy contributors"
+  ],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.understudy.UnderstudyMod"
+    ],
+    "client": [
+      "dev.understudy.client.UnderstudyClient"
+    ],
+    "voicechat": [
+      "dev.understudy.voice.svc.UnderstudyVoicePlugin"
+    ]
+  },
+  "mixins": [
+    "understudy.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "voicechat": "*"
+  },
+  "icon": "assets/understudy/icon.png",
+  "contact": {
+    "homepage": "https://modrinth.com/mod/understudy"
+  }
+}
