@@ -119,7 +119,8 @@ public final class SplitCast {
         if (active()) return "A scene is already running.";
         if (director.isPerforming()) return "A Stand-In is running.";
         if (!member.isCast()) return member.name + " is not in the cast (no consent).";
-        if (member.id.equals(viewer.getUUID())) return "The viewer can't be shown themselves (yet).";
+        // Automatic scenes never show you to yourself. Cued ones may (solo testing, or a creator's own video).
+        if (member.id.equals(viewer.getUUID()) && !forced) return "The viewer can't be shown themselves.";
 
         List<Kind> options = new ArrayList<>();
         if (kind != null) {
@@ -291,7 +292,7 @@ public final class SplitCast {
         }
 
         ServerPlayer real = director.server().getPlayerList().getPlayer(w.member.id);
-        if (real != null && real.level() == w.level
+        if (real != null && real != viewer && real.level() == w.level
                 && (real.distanceTo(w.body) < 48 || real.distanceTo(viewer) < 48)) {
             endWatch("the real " + w.member.name + " came close");
             return;

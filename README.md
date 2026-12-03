@@ -57,6 +57,13 @@ Operators (stage manager):
 - `/understudy playbill`: get the Playbill book
 - `/understudy enabled true|false`: kill switch
 
+## Testing alone
+
+Cued scares may target **yourself**, so one player with one account can test almost everything:
+`/understudy cue standin <you>`, `/understudy cue scene <you> <you> watch|whisper|evidence|voice` and
+`/understudy cue curtain <you>`. A cued Stand-In of someone who is online shows no fake join message or tab row.
+Automatic scares never target an online player's own viewer or play someone who is online.
+
 ## How a Stand-In gets chosen
 
 Every 30 seconds, if someone is online, the cooldown has passed and a random roll succeeds, the

@@ -384,7 +384,9 @@ public class Director {
         }
         if (!member.isCast()) return member.name + " is not in the cast (no consent).";
         boolean online = server.getPlayerList().getPlayer(member.id) != null;
-        if (online && !finale) return member.name + " is online right now.";
+        // Automatic Stand-Ins only play absent friends. A cued one may play someone who is online (solo testing,
+        // or "two of them" on camera): no fake join/leave or tab row then, since the real one is already listed.
+        if (online && !finale && !forced) return member.name + " is online right now.";
         if (server.getPlayerList().getPlayerCount() == 0) return "Nobody is online to watch.";
         if (member.cells.isEmpty()) return "The Understudy hasn't learned where " + member.name + " walks yet.";
 
