@@ -134,8 +134,8 @@ s.append(table([
     ('/understudy cue bed <target> <kind>', 'Ruins their night. Kinds below. It happens the next time they try to sleep at '
      'night.', 'See "Nights" below.'),
     ('/understudy cue unmasking', 'Starts the Unmasking now, around the players near you (from the server console: '
-     'everyone). Best at night or underground with 2+ players.', 'Heartbeat, the dark pulsing, torches going out on every '
-     'beat, and a clone wearing one of your faces. Everyone loses health until it\'s exposed. Spotlight it, then hit it.'),
+     'everyone). Best at night or underground with 2+ players.', 'Heartbeat, the dark closing in, torches burning low and '
+     'dying, and a clone wearing one of your faces. Everyone loses health until it\'s exposed. Spotlight it, then hit it.'),
     ('/understudy cue end', 'Stops everything that\'s running: stand-in, scenes and the Unmasking.',
      '"Curtain."'),
 ], W3))
@@ -191,7 +191,7 @@ s.append(Paragraph('The Unmasking is rare: at most once a session, when two or m
                    'underground, after the first 45 minutes of play (standard). Or cue it with '
                    + code('/understudy cue unmasking') + '.', BODY))
 s.append(table([
-    ('Warning', 'Your heartbeat starts. The dark pulses with it, and the torches near you go out on every beat.'),
+    ('Warning', 'Your heartbeat starts. The dark closes in, the torches near you burn low and die one by one, and footsteps come closer.'),
     ('The clone', 'It wears one of your faces and copies that player live. It changes faces when the dark beats.'),
     ('The dark', 'With hurts or lethal, the drain stops at one heart. With danger off, the dark presses in with longer pulses, slowness and a faster clone. Its hits briefly blind you.'),
     ('Spotlight', 'Shine it at the clone (you see the beam): it\'s exposed for a few seconds. Only then can swords and arrows '

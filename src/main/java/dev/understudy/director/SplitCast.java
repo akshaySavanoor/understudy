@@ -268,7 +268,7 @@ public final class SplitCast {
     private String startWatch(ServerPlayer viewer, CastMember member, boolean forced) {
         if (!forced && !realOneFarAway(member, viewer)) return "The real " + member.name + " is too close.";
         ServerLevel level = (ServerLevel) viewer.level();
-        BlockPos spot = findWatchSpot(level, viewer, member);
+        BlockPos spot = findWatchSpot(level, viewer, member, forced);
         if (spot == null) return "No hidden spot 14-32 blocks from " + viewer.getGameProfile().getName() + ".";
 
         UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
@@ -290,27 +290,71 @@ public final class SplitCast {
         return null;
     }
 
+    /**
+     * Somewhere 14-32 blocks away, ideally a place the friend really hangs out. It must be a spot the viewer could
+     * see from where they stand (no point standing behind a hill). A cued scene also prefers the direction they're
+     * facing, so the stage manager's cue isn't wasted.
+     */
     @Nullable
-    private BlockPos findWatchSpot(ServerLevel level, ServerPlayer viewer, CastMember member) {
-        // Prefer a place the friend actually hangs out.
+    private BlockPos findWatchSpot(ServerLevel level, ServerPlayer viewer, CastMember member, boolean forced) {
+        List<BlockPos> candidates = new ArrayList<>();
         Map<Long, int[]> cells = member.cells.get(level.dimension().location().toString());
         if (cells != null) {
-            List<BlockPos> familiar = new ArrayList<>();
             for (int[] c : cells.values()) {
                 BlockPos p = new BlockPos(c[0], c[1], c[2]);
                 double d = Math.sqrt(viewer.distanceToSqr(Vec3.atBottomCenterOf(p)));
-                if (d >= 14 && d <= 32 && Director.standable(level, p) && othersFarFrom(level, p, viewer, 24)) familiar.add(p);
+                if (d >= 14 && d <= 32 && Director.standable(level, p) && othersFarFrom(level, p, viewer, 24)) candidates.add(p);
             }
-            if (!familiar.isEmpty()) return familiar.get(random.nextInt(familiar.size()));
         }
-        for (int attempt = 0; attempt < 60; attempt++) {
+        int familiar = candidates.size();
+        for (int attempt = 0; attempt < 80; attempt++) {
             BlockPos candidate = around(viewer.blockPosition(), 14, 28);
             for (int dy = 6; dy >= -6; dy--) {
                 BlockPos p = candidate.above(dy);
-                if (Director.standable(level, p) && othersFarFrom(level, p, viewer, 24)) return p;
+                if (Director.standable(level, p) && othersFarFrom(level, p, viewer, 24)) {
+                    candidates.add(p);
+                    break;
+                }
             }
         }
-        return null;
+        BlockPos best = null;
+        double bestScore = -1;
+        Vec3 look = Stagecraft.flatLook(viewer);
+        for (int i = 0; i < candidates.size(); i++) {
+            BlockPos p = candidates.get(i);
+            Vec3 head = Vec3.atBottomCenterOf(p).add(0, 1.6, 0);
+            if (!visibleFrom(level, viewer.getEyePosition(), head)) continue;
+            Vec3 to = head.subtract(viewer.getEyePosition());
+            double facing = new Vec3(to.x, 0, to.z).normalize().dot(look);
+            double score = (i < familiar ? 2 : 0) + (forced ? facing * 3 : 0) + random.nextDouble();
+            if (score > bestScore) {
+                bestScore = score;
+                best = p;
+            }
+        }
+        if (best != null) return best;
+        // Nowhere in plain view: any spot will do (it's still heard; see the footstep in tick()).
+        return candidates.isEmpty() ? null : candidates.get(random.nextInt(candidates.size()));
+    }
+
+    private static boolean visibleFrom(ServerLevel level, Vec3 eye, Vec3 at) {
+        return level.clip(new net.minecraft.world.level.ClipContext(eye, at, net.minecraft.world.level.ClipContext.Block.VISUAL,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, net.minecraft.world.phys.shapes.CollisionContext.empty()))
+                .getType() == net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+
+    /** Where the last watch figure stands, said plainly for the stage manager ("22 blocks north-east"). */
+    @Nullable
+    public String watchHint() {
+        Watch w = watch;
+        if (w == null || w.startTick != director.ticks()) return null;   // only the one just cued
+        ServerPlayer viewer = director.server().getPlayerList().getPlayer(w.viewerId);
+        if (viewer == null) return null;
+        Vec3 to = w.body.position().subtract(viewer.position());
+        String[] names = {"south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east"};
+        double deg = Math.toDegrees(Math.atan2(-to.x, to.z));
+        int idx = (int) Math.floorMod(Math.round(deg / 45.0), 8);
+        return Math.round(Math.sqrt(to.x * to.x + to.z * to.z)) + " blocks " + names[idx];
     }
 
     void tick() {
@@ -343,6 +387,11 @@ public final class SplitCast {
         }
 
         if (!w.leaving) w.body.getLookControl().setLookAt(viewer, 30F, 30F);
+        // Not noticed yet: one footstep from where it stands, so they turn and look.
+        if (w.seenAt < 0 && (age == 160 || age == 420)) {
+            Stagecraft.soundFor(viewer, Stagecraft.stepSound(w.level, w.body.position()), SoundSource.HOSTILE,
+                    w.body.position(), 2.0F, 0.8F);
+        }
 
         if (now % 5 == 0) {
             boolean seen = isLookingAt(viewer, w.body);

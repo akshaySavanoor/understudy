@@ -58,4 +58,13 @@ class HeartbeatTest {
         assertEquals(90, Heartbeat.cloneHealth(4));
         assertEquals(45, Heartbeat.cloneHealth(0));
     }
+
+    @Test
+    void lightsGoDownWithTheHeartRate() {
+        assertEquals(0, Heartbeat.lightsDown(45, 8));
+        assertEquals(0, Heartbeat.lightsDown(50, 8));
+        assertEquals(3, Heartbeat.lightsDown(80, 8));
+        assertEquals(8, Heartbeat.lightsDown(140, 8));
+        assertEquals(0, Heartbeat.lightsDown(140, 0));
+    }
 }

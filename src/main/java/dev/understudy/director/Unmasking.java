@@ -102,8 +102,16 @@ public final class Unmasking {
     private final Set<UUID> blackedOut = new HashSet<>();
     private final Map<UUID, Long> panicUntil = new HashMap<>();
     private final Map<UUID, Long> nextBeat = new HashMap<>();
-    /** Lights currently "out" on each viewer's screen (restored between beats and at the end). */
-    private final Map<UUID, List<BlockPos>> lightsOut = new HashMap<>();
+    /**
+     * Lights dimmed on each viewer's screen: {@link #GUTTERING} (a weak blue soul flame) or {@link #OUT}. A light
+     * always passes through guttering on its way out and back, so the dark creeps in rather than switching.
+     */
+    private final Map<UUID, Map<BlockPos, Integer>> dimmed = new HashMap<>();
+    static final int GUTTERING = 1;
+    static final int OUT = 2;
+    /** Blacked out a second time: they've seen enough. Not hunted, drained or blacked out again. */
+    private final Set<UUID> retired = new HashSet<>();
+    private long lastBlackout = -1;
     private final Map<UUID, List<BlockPos>> lightsNear = new HashMap<>();
     private final Set<String> witnesses = new LinkedHashSet<>();
     private final List<String> notes = new ArrayList<>();
@@ -125,6 +133,9 @@ public final class Unmasking {
     private long nextDrain;
     private long nextAttack;
     private long bowStart;
+    /** Where the footsteps in the dark come from during the warning (radians around each player). */
+    private final double approachAngle = random.nextDouble() * Math.PI * 2;
+    @Nullable private Vec3 lastClonePos;
 
     private Unmasking(Director director, ServerLevel level, List<ServerPlayer> group, boolean forced) {
         this.director = director;
@@ -210,6 +221,7 @@ public final class Unmasking {
             Stagecraft.stopMusic(p);
             Stagecraft.soundFor(p, SoundEvents.MUSIC_BIOME_DEEP_DARK.value(), SoundSource.MUSIC, p.position(), 1.0F, 1.0F);
             Stagecraft.soundFor(p, SoundEvents.AMBIENT_CAVE.value(), SoundSource.AMBIENT, p.position(), 1.0F, 0.6F);
+            Stagecraft.soundFor(p, SoundEvents.AMBIENT_SOUL_SAND_VALLEY_MOOD.value(), SoundSource.AMBIENT, p.position(), 0.8F, 0.7F);
             nextBeat.put(p.getUUID(), now + 20 + random.nextInt(20));
             witnesses.add(p.getGameProfile().getName());
             refreshLights(p);
@@ -246,7 +258,7 @@ public final class Unmasking {
 
     /** Participants who can still be hunted: here, alive, not in creative or spectator. */
     private List<ServerPlayer> alive() {
-        return players().stream().filter(Stagecraft::vulnerable).toList();
+        return players().stream().filter(p -> Stagecraft.vulnerable(p) && !retired.contains(p.getUUID())).toList();
     }
 
     // ---------------------------------------------------------------- tick
@@ -263,14 +275,52 @@ public final class Unmasking {
             end(false, "it vanished");
             return;
         }
+        // Everyone has blacked out (one player alone, too): it has won. A moment later, so the blackout lands first.
+        if (phase != Phase.BOW && !blackedOut.isEmpty() && now - lastBlackout >= 60) {
+            boolean everyone = true;
+            for (UUID id : participants) if (!blackedOut.contains(id)) everyone = false;
+            if (everyone) {
+                end(false, "everyone blacked out");
+                return;
+            }
+        }
         beats(now, alive);
         switch (phase) {
             case WARNING -> {
+                approachingSteps(now, alive);
                 if (now - startTick >= WARNING_TICKS) appear(alive);
             }
             case ACTIVE -> tickActive(now, alive);
             case BOW -> tickBow(now);
             default -> { }
+        }
+    }
+
+    /** The last five seconds of the warning: slow footsteps coming closer out of the dark, from one side. */
+    private void approachingSteps(long now, List<ServerPlayer> alive) {
+        long in = now - startTick;
+        long from = WARNING_TICKS - 100;
+        if (in < from || (in - from) % 12 != 0) return;
+        double f = (in - from) / 100.0;
+        double d = 16 - 10 * f;
+        Vec3 dir = new Vec3(Math.cos(approachAngle), 0, Math.sin(approachAngle));
+        for (ServerPlayer p : alive) {
+            Vec3 at = p.position().add(dir.scale(d));
+            Stagecraft.soundFor(p, Stagecraft.stepSound(level, at), SoundSource.HOSTILE, at, 0.6F + 0.4F * (float) f, 0.85F);
+        }
+    }
+
+    /** It's silent like every body the Understudy wears, except here: you hear it walking in the dark. */
+    private void cloneSteps(long now, UnderstudyEntity e, List<ServerPlayer> alive) {
+        Vec3 pos = e.position();
+        Vec3 last = lastClonePos;
+        lastClonePos = pos;
+        if (last == null || now % 7 != 0 || !e.onGround()) return;
+        double moved = Math.hypot(pos.x - last.x, pos.z - last.z);
+        if (moved < 0.03) return;
+        for (ServerPlayer p : alive) {
+            if (p.distanceTo(e) > 24) continue;
+            Stagecraft.soundFor(p, Stagecraft.stepSound(level, pos), SoundSource.HOSTILE, pos, 0.7F, 0.9F);
         }
     }
 
@@ -294,33 +344,111 @@ public final class Unmasking {
         Stagecraft.soundFor(p, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, p.position(),
                 bpm >= 110 ? 1.0F : 0.7F, bpm >= 110 ? 1.2F : 1.0F);
         int pressure = darkPressure(director.ticks());
-        ModEffects.give(p, new MobEffectInstance(MobEffects.DARKNESS, 60 + 20 * pressure, 0, false, false));
+        keepDark(p);
         if (pressure >= 2) ModEffects.give(p, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 25, 0, false, false));
-        if (bpm >= 100) ModEffects.give(p, new MobEffectInstance(MobEffects.BLINDNESS, 3, 0, false, false));
         if (director.ticks() % 100 < gap) refreshLights(p);
-        List<BlockPos> lights = lightsNear.getOrDefault(p.getUUID(), List.of());
-        if (!lights.isEmpty()) {
-            UUID id = p.getUUID();
-            List<BlockPos> out = new ArrayList<>(lights);
-            for (BlockPos pos : out) director.illusions().show(p, pos, Blocks.AIR.defaultBlockState());
-            lightsOut.put(id, out);
-            director.schedule((int) Math.max(2, gap / 2), () -> lightsBack(id));
-        }
+        gutter(p, bpm);
         // The dark half of a beat: the only moment it moves or changes faces.
         if (body != null && phase == Phase.ACTIVE && !exposed()) onDarkBeat(p);
     }
 
+    /**
+     * One steady darkness, topped up before it runs out. Re-applying it on every beat restarted its fade and made the
+     * screen jump; held steady, the game's own slow pulse of the dark plays out naturally.
+     */
+    private void keepDark(ServerPlayer p) {
+        MobEffectInstance cur = p.getEffect(MobEffects.DARKNESS);
+        if (cur == null || cur.getDuration() < 60) {
+            ModEffects.give(p, new MobEffectInstance(MobEffects.DARKNESS, 200, 0, false, false));
+        }
+    }
+
+    /**
+     * The lights near them gutter with their heart: the faster it beats, the more of them are down. Each beat moves
+     * at most a couple of lights one step (lit, guttering blue, out, or back), and now and then a lit one wavers.
+     */
+    private void gutter(ServerPlayer p, int bpm) {
+        UUID id = p.getUUID();
+        List<BlockPos> lights = lightsNear.getOrDefault(id, List.of());
+        if (lights.isEmpty()) return;
+        Map<BlockPos, Integer> state = dimmed.computeIfAbsent(id, k -> new HashMap<>());
+        int target = Heartbeat.lightsDown(bpm, lights.size());
+        int out = 0;
+        for (int v : state.values()) if (v == OUT) out++;
+        boolean darker = out < target;
+        List<BlockPos> lit = new ArrayList<>();
+        List<BlockPos> wavering = new ArrayList<>();
+        List<BlockPos> dark = new ArrayList<>();
+        for (BlockPos pos : lights) {
+            int v = state.getOrDefault(pos, 0);
+            (v == 0 ? lit : v == GUTTERING ? wavering : dark).add(pos);
+        }
+        if (darker) {
+            if (!wavering.isEmpty()) setLight(p, state, pick(wavering), OUT);
+            if (!lit.isEmpty()) setLight(p, state, pick(lit), GUTTERING);
+        } else if (out > target) {
+            if (!wavering.isEmpty()) setLight(p, state, pick(wavering), 0);
+            if (!dark.isEmpty()) setLight(p, state, pick(dark), GUTTERING);
+        } else if (!wavering.isEmpty() && random.nextFloat() < 0.5F) {
+            setLight(p, state, pick(wavering), random.nextBoolean() ? 0 : OUT);
+        }
+        // A lit flame wavers for a moment, then steadies.
+        if (!lit.isEmpty() && random.nextFloat() < 0.3F) {
+            BlockPos pos = pick(lit);
+            if (state.getOrDefault(pos, 0) == 0) {
+                setLight(p, state, pos, GUTTERING);
+                director.schedule(3 + random.nextInt(4), () -> {
+                    Map<BlockPos, Integer> now = dimmed.get(id);
+                    ServerPlayer v = director.server().getPlayerList().getPlayer(id);
+                    if (now != null && v != null && now.getOrDefault(pos, 0) == GUTTERING && phase != Phase.OVER) {
+                        setLight(v, now, pos, 0);
+                    }
+                });
+            }
+        }
+    }
+
+    private BlockPos pick(List<BlockPos> from) {
+        return from.get(random.nextInt(from.size()));
+    }
+
+    private void setLight(ServerPlayer p, Map<BlockPos, Integer> state, BlockPos pos, int to) {
+        BlockState real = level.getBlockState(pos);
+        if (to == 0 || !Stagecraft.isLight(real)) {
+            state.remove(pos);
+            director.illusions().dispel(p.getUUID(), p, pos);
+            return;
+        }
+        state.put(pos, to);
+        BlockState shown = to == OUT ? Blocks.AIR.defaultBlockState() : Stagecraft.guttering(real);
+        director.illusions().show(p, pos, shown);
+        if (to == OUT) {
+            Stagecraft.soundFor(p, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, Vec3.atCenterOf(pos), 0.15F, 1.6F);
+        }
+    }
+
     private void lightsBack(UUID id) {
-        List<BlockPos> out = lightsOut.remove(id);
-        if (out == null) return;
+        Map<BlockPos, Integer> state = dimmed.remove(id);
+        if (state == null) return;
         ServerPlayer p = director.server().getPlayerList().getPlayer(id);
-        for (BlockPos pos : out) director.illusions().dispel(id, p, pos);
+        for (BlockPos pos : state.keySet()) director.illusions().dispel(id, p, pos);
     }
 
     private void refreshLights(ServerPlayer p) {
         List<BlockPos> lights = Stagecraft.lightsNear(level, p.blockPosition(), LIGHT_RADIUS);
         lights.sort(java.util.Comparator.comparingDouble(pos -> pos.distSqr(p.blockPosition())));
-        lightsNear.put(p.getUUID(), new ArrayList<>(lights.subList(0, Math.min(MAX_LIGHTS, lights.size()))));
+        List<BlockPos> near = new ArrayList<>(lights.subList(0, Math.min(MAX_LIGHTS, lights.size())));
+        lightsNear.put(p.getUUID(), near);
+        // Lights they've walked away from come back.
+        Map<BlockPos, Integer> state = dimmed.get(p.getUUID());
+        if (state != null) {
+            for (BlockPos pos : new ArrayList<>(state.keySet())) {
+                if (!near.contains(pos)) {
+                    state.remove(pos);
+                    director.illusions().dispel(p.getUUID(), p, pos);
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- it appears
@@ -401,14 +529,6 @@ public final class Unmasking {
             end(false, "time ran out");
             return;
         }
-        if (!forced || participants.size() > 1) {
-            boolean everyone = true;
-            for (UUID id : participants) if (!blackedOut.contains(id)) everyone = false;
-            if (everyone) {
-                end(false, "everyone blacked out");
-                return;
-            }
-        }
         if (exposedUntil > 0 && now >= exposedUntil) {
             exposedUntil = 0;
             e.setGlowingTag(false);
@@ -419,6 +539,7 @@ public final class Unmasking {
         }
         copyWorn(now);
         tickDrain(now, alive);
+        if (!exposed()) cloneSteps(now, e, alive);
 
         ServerPlayer target = nearest(alive, e);
         if (exposed() || target == null) {
@@ -615,13 +736,40 @@ public final class Unmasking {
                 || !participants.contains(p.getUUID())) return true;
         if (director.danger() == Danger.OFF) return true;
         if (p.getHealth() - amount > 0) return true;
-        blackout(p);
+        if (blackedOut.contains(p.getUUID())) retire(p);
+        else blackout(p);
         return false;
+    }
+
+    /** A second blackout: no more chests. They wake up away from it and sit out the rest. */
+    private void retire(ServerPlayer p) {
+        UUID id = p.getUUID();
+        retired.add(id);
+        lastBlackout = director.ticks();
+        p.setHealth(BLACKOUT_HEALTH);
+        p.clearFire();
+        lightsBack(id);
+        removeEffects(p);
+        ModEffects.give(p, new MobEffectInstance(MobEffects.BLINDNESS, 60, 0, false, false));
+        BlockPos wake = spot(p.blockPosition(), 12, 28, true);
+        if (wake != null) director.schedule(1, () -> {
+            ServerPlayer now = director.server().getPlayerList().getPlayer(id);
+            if (now != null && now.level() == level && now.isAlive()) {
+                now.teleportTo(level, wake.getX() + 0.5, wake.getY(), wake.getZ() + 0.5, now.getYRot(), now.getXRot());
+            }
+        });
+        p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 50, 20));
+        p.connection.send(new ClientboundSetTitleTextPacket(Component.literal("OUT OF THE SHOW").withStyle(ChatFormatting.DARK_RED)));
+        p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("It's up to the others now.")
+                .withStyle(ChatFormatting.GRAY)));
+        notes.add(p.getGameProfile().getName() + " blacked out twice and sat out the rest");
+        director.programme().log("Unmasking: " + p.getGameProfile().getName() + " blacked out again and is out of the show");
     }
 
     private void blackout(ServerPlayer p) {
         UUID id = p.getUUID();
         blackedOut.add(id);
+        lastBlackout = director.ticks();
         String name = p.getGameProfile().getName();
         if (director.danger() != Danger.OFF) {
             p.setHealth(BLACKOUT_HEALTH);
@@ -794,7 +942,7 @@ public final class Unmasking {
     void onPlayerLeft(ServerPlayer p) {
         UUID id = p.getUUID();
         if (!participants.remove(id)) return;
-        lightsOut.remove(id);
+        dimmed.remove(id);
         lightsNear.remove(id);
         nextBeat.remove(id);
         panicUntil.remove(id);
@@ -803,7 +951,7 @@ public final class Unmasking {
 
     /** Lights back, heartbeat and music off, the dark lifted. */
     private void restoreAll() {
-        for (UUID id : new ArrayList<>(lightsOut.keySet())) lightsBack(id);
+        for (UUID id : new ArrayList<>(dimmed.keySet())) lightsBack(id);
         for (ServerPlayer p : players()) {
             removeEffects(p);
         }
@@ -813,6 +961,7 @@ public final class Unmasking {
         if (director.danger() == Danger.OFF) p.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
         p.connection.send(new ClientboundStopSoundPacket(SoundEvents.MUSIC_BIOME_DEEP_DARK.value().getLocation(), SoundSource.MUSIC));
         p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_CAVE.value().getLocation(), SoundSource.AMBIENT));
+        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_SOUL_SAND_VALLEY_MOOD.value().getLocation(), SoundSource.AMBIENT));
         p.removeEffect(MobEffects.DARKNESS);
         p.removeEffect(MobEffects.BLINDNESS);
     }

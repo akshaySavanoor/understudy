@@ -2,7 +2,7 @@
 
 **A Minecraft horror mod that learns your friends, plays them while they're away, and then comes for you.**
 
-Minecraft Java **1.21.1** · **Fabric** · server and every player · version 0.9.0 (alpha)
+Minecraft Java **1.21.1** · **Fabric** · server and every player · version 0.9.1 (alpha)
 
 > You log in to your shared base. *"Sam joined the game."* Sam walks to the farm the way Sam always does,
 > types "ok da" the way Sam always types, adds a few planks to the wall, and logs off.
@@ -12,8 +12,8 @@ Minecraft Java **1.21.1** · **Fabric** · server and every player · version 0.
 > That night, alone in the mine, you get a message from Sam: *"vaa inga, diamonds"*. Sam is on Discord,
 > at home. You go anyway.
 >
-> Weeks later, the four of you are in a cave together when your heartbeat starts. The torches go out on every
-> beat. One of you is not one of you.
+> Weeks later, the four of you are in a cave together when your heartbeat starts. The torches burn low and die
+> as it races. One of you is not one of you.
 
 ---
 
@@ -195,20 +195,23 @@ and who has played on the world for at least 45 minutes (standard).
 Not every session has one. When **two or more of you are together, at night or underground**, late enough in the
 story (Dangerous stage), it can happen, at most once a session:
 
-1. **The warning.** Your heartbeat starts. The dark pulses with it, and the torches around you go out on every
-   beat and come back between beats (each of you sees your own lights do it). Deep, low music.
+1. **The warning.** Your heartbeat starts, the dark closes in, and the torches around you start to gutter: they
+   burn low with a weak blue flame and die one by one (each of you sees your own lights do it). Footsteps come
+   closer out of the dark. Deep, low music.
 2. **It's here.** A clone of one of you walks out of the dark, **wearing a friend's face**, copying their
    crouches, jumps and what they're holding. It changes faces when the dark beats, so "I'm the one jumping" on
    Discord doesn't help.
 3. **Your heart is the clock.** The closer it gets, or the lower your health, the faster your heartbeat, and the
-   faster the dark pulses.
+   more of the lights around you are out. You can hear it walking.
 4. **The dark presses in.** In `hurts` and `lethal`, everyone slowly loses health as the dark grows stronger. The drain stops at one heart. In `off`, the Unmasking deals no damage. Darkness pulses last longer, you slow down, and the clone speeds up. A hit briefly blinds you and spikes your heartbeat.
 5. **The Spotlight is the weapon.** Shine it at the clone (you'll see the beam) and it's **exposed** for a few
    seconds: its real form, its real name in red. **Only while it's exposed** can swords and arrows hurt it. Each
    exposure pauses the pressure. In `hurts` and `lethal`, it also gives everyone a heart back. Shine it at your real friend instead and
    they're blinded for a moment, and the clone takes someone else's face.
 6. **"Dying" isn't death.** If it would kill you, you black out and wake up a short way off on low health. Your
-   things are in **one of three chests** nearby (the other two are empty). Grab them and get back in the fight.
+   things are in **one of three chests** nearby (the other two are empty). Grab them and get back in the fight. Black out a
+   second time and you're out of the show for the rest of it. If everyone has blacked out (or you're alone), it
+   walks away.
 7. **The end.** Kill it and it takes a bow, the lights come back, and everything goes silent. If it outlasts you,
    it walks away **wearing one of your faces**, and that's who the next Stand-In plays.
 
@@ -266,7 +269,7 @@ deleted from the world the first time 0.8 starts.)
 3. In the Minecraft Launcher pick the **fabric-loader-1.21.1** profile, press **Play** once, then close the game.
    This creates the `mods` folder.
 4. Put these jars in your `mods` folder:
-   - `understudy-0.9.0+1.21.1.jar`
+   - `understudy-0.9.1+1.21.1.jar`
    - `fabric-api-…+1.21.1.jar`
 
    | System | Mods folder |
@@ -367,8 +370,8 @@ so test them **away from anything you built**.
 
 | ✔ | Step | What you should see |
 |---|---|---|
-| ☐ | **6. Unmasking.** `/understudy danger hurts`, go somewhere dark, then `/understudy cue unmasking`. | Heartbeat, the dark pulsing, torches going out on the beat. A copy of you walks out. You lose health slowly. Spotlight it (you get one if you don't have one) and hit it while it's exposed until it bows. |
-| ☐ | **7. Blackout.** Cue it again and let it get you. | You black out and wake up nearby on low health. Your things are in one of the three chests close by. |
+| ☐ | **6. Unmasking.** `/understudy danger hurts`, go somewhere dark, then `/understudy cue unmasking`. | Heartbeat, the dark closing in, torches burning blue and dying one by one, footsteps in the dark. A copy of you walks out. You lose health slowly. Spotlight it (you get one if you don't have one) and hit it while it's exposed until it bows. |
+| ☐ | **7. Blackout.** Cue it again and let it get you. | You black out and wake up nearby on low health. Your things are in one of the three chests close by. Alone, it then ends: "It walked away". |
 | ☐ | **8. Story.** `/understudy season` | Stage, minutes into the story, Unmaskings survived and lost. |
 | ☐ | **9. Privacy.** `/understudy forget me`, then `/understudy status` | "You are not in the cast. Nothing about you is recorded." |
 
@@ -568,7 +571,7 @@ Nobody ever gets the same replay twice; it would rather stay silent than repeat 
 
 **Build** (needs JDK 21):
 ```bash
-./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.9.0+1.21.1.jar
+./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.9.1+1.21.1.jar
 ./gradlew test           # tests only
 ./gradlew runServer      # dev server in ./run (set online-mode=false in run/server.properties to test offline)
 ./gradlew runClient --args="--username Sam"   # dev client; open a second one as another name

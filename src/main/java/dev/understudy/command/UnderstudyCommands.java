@@ -224,8 +224,9 @@ public final class UnderstudyCommands {
             c.getSource().sendFailure(Component.literal(error));
             return 0;
         }
+        String where = d.splitCast().watchHint();
         c.getSource().sendSuccess(() -> Component.literal("Scene cued: only " + viewer.getGameProfile().getName()
-                + " will see " + member.get().name + "."), false);
+                + " will see " + member.get().name + (where == null ? "." : ", " + where + " of them.")), false);
         return 1;
     }
 

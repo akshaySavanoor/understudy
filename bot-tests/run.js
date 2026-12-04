@@ -182,6 +182,7 @@ test('scene:watch', async () => {
     const out = await cue('cue scene Alex Alex watch', 3000);
     const bodies = moddedSpawns(A, t);
     check(bodies.length > 0, 'no watcher appeared. Console: ' + out);
+    check(/\d+ blocks (north|south|east|west)/.test(out), 'the stage manager was not told where it stands: ' + out);
     privateCheck(t);
     await cue('cue end', 1000);
     return `body ${bodies[0].type} at ${bodies[0].pos.floored()} (${bodies[0].pos.distanceTo(A.bot.entity.position).toFixed(0)} blocks away)`;
@@ -422,6 +423,27 @@ test('haunt:behind-you (turn around: jumpscare)', async () => {
     check(removed(A, t2, body.id), 'the body never left after the jumpscare');
     privateCheck(t);
     return `body ${body.pos.distanceTo(A.bot.entity.position).toFixed(1)} blocks behind; on turn: ${JSON.stringify(s)}, effects ${effects}`;
+});
+
+test('qa:behind-you-wall (a wall at your back: it stands beside you instead)', async () => {
+    await cue('cue end', 500);
+    await S.cmd('effect clear Alex');
+    const h = CAVE.hall;
+    await S.cmd(`fill ${h.x1} ${h.y} 1 ${h.x2} ${h.y + 2} 3 minecraft:stone`, 500);
+    try {
+        await tp(A, 386.5, h.y, 0.5, 180);   // facing north, the wall right behind (south)
+        await sleep(1000);
+        const t = A.mark();
+        const out = await cue('cue haunt Alex behind-you', 2500);
+        const bodies = moddedSpawns(A, t);
+        check(bodies.length > 0, 'nothing appeared with a wall behind Alex. Console: ' + out);
+        check(bodies[0].pos.z < 1, 'it was placed inside or beyond the wall: ' + bodies[0].pos);
+        privateCheck(t);
+        return `stood at ${bodies[0].pos.floored()} with the wall at z=1`;
+    } finally {
+        await cue('cue end', 500);
+        await S.cmd(`fill ${h.x1} ${h.y} 1 ${h.x2} ${h.y + 2} 3 minecraft:air`, 500);
+    }
 });
 
 test('haunt:follower (on your trail, closer when you look away)', async () => {
@@ -681,6 +703,8 @@ test('v08:unmasking (heartbeat, flickering lights, expose it, bring it down, lig
     check(effects > 0, 'no darkness pulses');
     const flicker = A.blocksSince(t).filter(b => TORCHES.some(tp_ => tp_.equals(b.pos)) && b.name === 'air').length;
     check(flicker > 0, 'the torches never went out on Alex\'s screen');
+    const guttered = A.blocksSince(t).filter(b => TORCHES.some(tp_ => tp_.equals(b.pos)) && b.name === 'soul_torch').length;
+    check(guttered > 0, 'the torches never burned low (blue) before going out');
     const realTorch = await execIf(`block ${TORCHES[0].x} -60 ${TORCHES[0].z} minecraft:torch`);
     check(realTorch, 'a real torch was removed from the world');
 
@@ -711,6 +735,13 @@ test('v08:unmasking (heartbeat, flickering lights, expose it, bring it down, lig
         await sleep(2500);   // Spotlight cooldown
     }
     check(done(), `never brought down after ${lights} Spotlight uses and ${swings} swings. titles: ${titlesOf(A, t).join(' | ')}`);
+    // No strobe: no blindness flashes on the beat, and the darkness is held, not re-applied every beat.
+    const mine = A.since(t, 'entity_effect').filter(p => p.data.entityId === A.bot.entity.id);
+    const blind = mine.filter(p => p.data.effectId === 14).length;
+    const dark = mine.filter(p => p.data.effectId === 32).length;
+    const allBeats = A.soundsSince(t).filter(x => /heartbeat/.test(x)).length;
+    check(blind === 0, `${blind} blindness flashes during the fight`);
+    check(dark * 3 < allBeats, `darkness re-applied ${dark} times over ${allBeats} beats`);
     await sleep(2500);
     const back = TORCHES.filter(tp_ => A.blockAt(tp_) === 'torch').length;
     check(back === TORCHES.length, `only ${back}/${TORCHES.length} torches back on Alex's screen`);
@@ -763,6 +794,46 @@ test('v08:blackout (no death; wake elsewhere; your things are in one of the ches
     check(withItems.length === 1, `items found in ${withItems.length} chests (of ${chests.length})`);
     check(told, 'Alex was never told where the items went');
     return `hp ${hp}, woke ${moved.toFixed(0)} blocks away, ${chests.length} chests, damaged sword stayed intact, all 2176 sticks accounted for`;
+});
+
+test('qa:solo-unmasking-ends (alone: one blackout and it walks away, no loop)', async () => {
+    await cue('cue end', 500);
+    await cue('danger hurts');
+    await S.cmd('effect clear Alex');
+    await S.cmd('gamemode creative Sam');   // out of the cast for this one: Alex is alone
+    await S.cmd('clear Alex');
+    await S.cmd('give Alex minecraft:apple 3');
+    await tp(A, UNMASK.x + 30.5, -60, UNMASK.z + 0.5);
+    await sleep(1500);
+    const t = A.mark();
+    try {
+        check(/Unmasking begins/.test(await cue('cue unmasking', 1000)), 'could not cue it alone');
+        check(await A.waitUntil(() => titlesOf(A, t).some(x => /UNMASKING/.test(x)), 25000), 'the clone never appeared');
+        await S.cmd('damage Alex 200 minecraft:generic', 1500);
+        check(await A.waitUntil(() => titlesOf(A, t).some(x => /BLACKOUT/.test(x)), 5000), 'no blackout');
+        check(await A.waitUntil(() => titlesOf(A, t).some(x => /WALKED AWAY/.test(x)), 8000),
+            'it kept going after Alex, alone, blacked out. titles: ' + titlesOf(A, t).join(' | '));
+        // A blackout during the warning ends it too (quietly: it never appeared).
+        await cue('cue end', 500);
+        const t2 = A.mark();
+        check(/Unmasking begins/.test(await cue('cue unmasking', 1000)), 'could not cue it a second time');
+        await sleep(1500);
+        await S.cmd('damage Alex 200 minecraft:generic', 1500);
+        await sleep(4500);
+        const early = await cue('season', 600);
+        check(!/active:|warning:/.test(early), 'a blackout during the warning left it running: ' + early);
+        check(!titlesOf(A, t2).some(x => /UNMASKING/.test(x)), 'it still appeared after Alex blacked out in the warning');
+        const season = await cue('season', 600);
+        check(!/active:|warning:/.test(season), 'still running: ' + season);
+        const chests = new Set(A.blocksSince(t).filter(b => b.name === 'chest').map(b => b.pos.toString()));
+        check(chests.size <= 6, `${chests.size} chests for two blackouts: it blacked Alex out more than once per run`);
+        for (const c of chests) { const [x, y, z] = c.replace(/[()]/g, '').split(',').map(Number); await S.cmd(`setblock ${x} ${y} ${z} minecraft:air`, 100); }
+        return `blackout, then "it walked away"; a warning-time blackout ended it too; ${chests.size} chests over both`;
+    } finally {
+        await cue('cue end', 500);
+        await S.cmd('gamemode survival Sam');
+        await S.cmd('effect clear Alex');
+    }
 });
 
 test('qa:unmasking-off (dark pressure and a blackout without mod damage)', async () => {

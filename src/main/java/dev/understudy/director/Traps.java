@@ -125,7 +125,8 @@ public final class Traps {
         if (!target.onGround()) return target.getGameProfile().getName() + " isn't standing on the ground.";
         Plan plan = planCollapse(level, floorUnder(target), lethal, forced);
         if (plan == null) return "There's no natural floor with a " + MIN_DROP + "-" + (lethal ? MAX_LETHAL_DROP : MAX_SAFE_DROP)
-                + " block drop under " + target.getGameProfile().getName() + " (builds and spawn are protected).";
+                + " block drop under " + target.getGameProfile().getName() + ". Stand on natural stone or dirt right above a cave"
+                + " (not near builds or spawn), then cue it again.";
         execute(level, plan, target, lethal);
         dangerousThisSession.merge(target.getUUID(), 1, Integer::sum);
         note(target, null, "the floor gave way (" + plan.drop() + " blocks)");
@@ -279,7 +280,8 @@ public final class Traps {
             dangerousThisSession.merge(target.getUUID(), 1, Integer::sum);
             return null;
         }
-        return "No hollow natural floor next to a stone wall within 10 blocks of " + target.getGameProfile().getName() + ".";
+        return "No hollow natural floor next to a stone wall within 10 blocks of " + target.getGameProfile().getName()
+                + ". Try it in a cave with natural stone walls and a cave or drop under the floor.";
     }
 
     @Nullable
@@ -354,7 +356,8 @@ public final class Traps {
         ServerLevel level = (ServerLevel) target.level();
         BlockPos c = target.blockPosition();
         List<BlockPos> lights = Stagecraft.lightsNear(level, c, LIGHTS_RADIUS);
-        if (lights.size() < 2) return "Fewer than 2 torches or lanterns near " + target.getGameProfile().getName() + ".";
+        if (lights.size() < 2) return "Fewer than 2 torches or lanterns within " + LIGHTS_RADIUS + " blocks of "
+                + target.getGameProfile().getName() + ". Place a few torches nearby and cue it again.";
         lights.sort(Comparator.comparingDouble((BlockPos p) -> p.distSqr(c)).reversed());
         List<BlockPos> out = lights.subList(0, Math.min(24, lights.size()));
         UUID id = target.getUUID();
@@ -365,15 +368,32 @@ public final class Traps {
                 ServerPlayer t = director.server().getPlayerList().getPlayer(id);
                 if (t != target || t.level() != level || !level.isLoaded(pos)
                         || !Stagecraft.isLight(level.getBlockState(pos))) return;
-                director.illusions().show(t, pos, Blocks.AIR.defaultBlockState());
-                Stagecraft.soundFor(t, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, Vec3.atCenterOf(pos), 0.25F, 1.5F);
+                // It burns low first (a weak blue flame), then goes out.
+                director.illusions().show(t, pos, Stagecraft.guttering(level.getBlockState(pos)));
+                director.schedule(8 + random.nextInt(8), () -> {
+                    ServerPlayer t2 = director.server().getPlayerList().getPlayer(id);
+                    if (t2 != target || t2.level() != level || !director.illusions().has(id, pos)) return;
+                    director.illusions().show(t2, pos, Blocks.AIR.defaultBlockState());
+                    Stagecraft.soundFor(t2, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, Vec3.atCenterOf(pos), 0.25F, 1.5F);
+                });
             });
         }
         List<BlockPos> restore = List.copyOf(out);
-        director.schedule(LIGHTS_OUT_TICKS + out.size() * 6, () -> {
-            ServerPlayer t = director.server().getPlayerList().getPlayer(id);
-            for (BlockPos pos : restore) director.illusions().dispel(id, t, pos);
-        });
+        // They come back one by one, flickering up through the blue first.
+        int back = LIGHTS_OUT_TICKS + out.size() * 6;
+        for (int i = 0; i < restore.size(); i++) {
+            BlockPos pos = restore.get(i);
+            director.schedule(back + i * 4, () -> {
+                ServerPlayer t = director.server().getPlayerList().getPlayer(id);
+                if (t == null || t.level() != level || !director.illusions().has(id, pos)
+                        || !Stagecraft.isLight(level.getBlockState(pos))) {
+                    director.illusions().dispel(id, t, pos);
+                    return;
+                }
+                director.illusions().show(t, pos, Stagecraft.guttering(level.getBlockState(pos)));
+                director.schedule(5, () -> director.illusions().dispel(id, director.server().getPlayerList().getPlayer(id), pos));
+            });
+        }
         note(target, null, out.size() + " lights went out (only for them)");
         return null;
     }
@@ -383,7 +403,8 @@ public final class Traps {
     /** In a narrow tunnel, the way they came is quietly filled with the tunnel's own stone, behind their back. */
     @Nullable
     String seal(ServerPlayer target, boolean forced) {
-        if (!Stagecraft.underground(target)) return target.getGameProfile().getName() + " isn't underground.";
+        if (!Stagecraft.underground(target)) return target.getGameProfile().getName() + " isn't underground. Sealed needs a narrow"
+                + " tunnel with rock overhead: walk 10+ blocks along it, then cue it within 20 seconds.";
         ServerLevel level = (ServerLevel) target.level();
         Vec3 here = target.position();
         Vec3 look = target.getViewVector(1.0F);
@@ -416,7 +437,8 @@ public final class Traps {
             note(target, null, "the way back was sealed with " + fill.size() + " blocks of stone");
             return null;
         }
-        return "No narrow tunnel behind " + target.getGameProfile().getName() + " in the last 20 seconds of their path.";
+        return "No narrow tunnel behind " + target.getGameProfile().getName() + " in the last 20 seconds of their path. Walk 10+"
+                + " blocks along a 1-3 block wide tunnel (not a big cave room), keep facing forward, and cue it within 20 seconds.";
     }
 
     private static int openCount(ServerLevel level, BlockPos center) {

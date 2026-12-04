@@ -55,6 +55,14 @@ final class Heartbeat {
         return (int) Math.clamp(ticksSincePause / 600, 0, 3);
     }
 
+    /**
+     * How many of {@code lights} lights are out at this heart rate: none at a calm 50 bpm, a third at 80 (the end of
+     * the warning), all of them at 140.
+     */
+    static int lightsDown(int bpm, int lights) {
+        return (int) Math.round(clamp((bpm - 50) / 90.0) * lights);
+    }
+
     /** The clone's health: 45 with one player, 60 with two, and so on. */
     static int cloneHealth(int players) {
         return CLONE_BASE_HEALTH + CLONE_HEALTH_PER_PLAYER * Math.max(1, players);

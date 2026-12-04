@@ -85,7 +85,8 @@ final class Apparitions {
         if (current != null) return "Something else is already following someone.";
         ServerLevel level = (ServerLevel) viewer.level();
         BlockPos spot = spotBehind(level, viewer);
-        if (spot == null) return "No room behind " + viewer.getGameProfile().getName() + ".";
+        if (spot == null) return "No room behind " + viewer.getGameProfile().getName()
+                + ": they need 2 free blocks of air somewhere behind or beside them. Step away from the wall and cue it again.";
         UnderstudyEntity body = trueForm(level, viewer);
         if (body == null) return "Could not create the body.";
         place(body, spot, viewer);
@@ -103,19 +104,33 @@ final class Apparitions {
         return null;
     }
 
+    /**
+     * A spot to stand just behind them, out of view. Straight behind first, then behind-left and behind-right, and
+     * as far round as their side (still outside their field of view), so a wall at their back doesn't stop it.
+     */
     @Nullable
     private static BlockPos spotBehind(ServerLevel level, ServerPlayer viewer) {
         Vec3 back = Stagecraft.flatLook(viewer).scale(-1);
-        for (double dist : new double[]{1.8, 2.4, 1.4}) {
-            Vec3 at = viewer.position().add(back.scale(dist));
-            for (int dy = 0; dy >= -1; dy--) {
-                BlockPos p = BlockPos.containing(at).above(dy);
-                if (Director.standable(level, p)) return p;
+        for (int angle : new int[]{0, 30, -30, 55, -55, 80, -80}) {
+            double r = Math.toRadians(angle);
+            Vec3 dir = new Vec3(back.x * Math.cos(r) - back.z * Math.sin(r), 0, back.x * Math.sin(r) + back.z * Math.cos(r));
+            for (double dist : new double[]{1.8, 2.4, 1.4, 3.0}) {
+                BlockPos base = BlockPos.containing(viewer.position().add(dir.scale(dist)));
+                for (int dy : new int[]{0, -1, 1}) {
+                    BlockPos p = base.above(dy);
+                    if (Director.standable(level, p) && clearBetween(level, viewer, p)) return p;
+                }
             }
-            BlockPos up = BlockPos.containing(at).above();
-            if (Director.standable(level, up)) return up;
         }
         return null;
+    }
+
+    /** Nothing solid between them and the spot: it's really behind them, not on the other side of a wall. */
+    private static boolean clearBetween(ServerLevel level, ServerPlayer viewer, BlockPos p) {
+        Vec3 head = Vec3.atBottomCenterOf(p).add(0, 1.5, 0);
+        return level.clip(new net.minecraft.world.level.ClipContext(viewer.getEyePosition(), head,
+                net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE,
+                net.minecraft.world.phys.shapes.CollisionContext.empty())).getType() == net.minecraft.world.phys.HitResult.Type.MISS;
     }
 
     private void tickBehind(Apparition a, ServerPlayer viewer, long now) {

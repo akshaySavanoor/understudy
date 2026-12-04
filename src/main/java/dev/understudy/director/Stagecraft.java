@@ -114,6 +114,24 @@ public final class Stagecraft {
                 || s.is(Blocks.LANTERN) || s.is(Blocks.SOUL_LANTERN);
     }
 
+    /**
+     * The same light, guttering: a torch or lantern burning low with a weak blue soul flame (same facing, same hook).
+     * A soul light has nothing lower to drop to, so it goes dark.
+     */
+    static BlockState guttering(BlockState s) {
+        if (s.is(Blocks.TORCH)) return Blocks.SOUL_TORCH.defaultBlockState();
+        if (s.is(Blocks.WALL_TORCH)) {
+            return Blocks.SOUL_WALL_TORCH.defaultBlockState().setValue(net.minecraft.world.level.block.WallTorchBlock.FACING,
+                    s.getValue(net.minecraft.world.level.block.WallTorchBlock.FACING));
+        }
+        if (s.is(Blocks.LANTERN)) {
+            return Blocks.SOUL_LANTERN.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.LanternBlock.HANGING, s.getValue(net.minecraft.world.level.block.LanternBlock.HANGING))
+                    .setValue(net.minecraft.world.level.block.LanternBlock.WATERLOGGED, s.getValue(net.minecraft.world.level.block.LanternBlock.WATERLOGGED));
+        }
+        return Blocks.AIR.defaultBlockState();
+    }
+
     /** Every torch or lantern within {@code radius} (and 8 blocks up or down). */
     static java.util.List<BlockPos> lightsNear(Level level, BlockPos center, int radius) {
         java.util.List<BlockPos> lights = new java.util.ArrayList<>();
