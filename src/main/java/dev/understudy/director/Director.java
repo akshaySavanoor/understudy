@@ -3,9 +3,11 @@ package dev.understudy.director;
 import com.mojang.authlib.properties.Property;
 import dev.understudy.UnderstudyMod;
 import dev.understudy.data.CastMember;
+import dev.understudy.data.Danger;
 import dev.understudy.data.Intensity;
 import dev.understudy.data.PlaybillBook;
 import dev.understudy.data.PlaybillEntry;
+import dev.understudy.data.Season;
 import dev.understudy.data.UnderstudyData;
 import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.net.FakeChatPayload;
@@ -44,15 +46,26 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Runs the show: learns from consenting players, decides when the Understudy goes on stage,
@@ -62,6 +75,9 @@ public class Director {
     private static final int SAMPLE_EVERY = 40;        // 2 seconds
     private static final int CONSIDER_EVERY = 600;     // 30 seconds
     private static final int MAX_LINE_LENGTH = 120;
+    private static final String SERVER_STOPPING = "server stopping";
+    /** Endings that aren't part of the story: no titles, no Playbill, no round result. */
+    private static final java.util.Set<String> QUIET_ENDINGS = java.util.Set.of("disabled", SERVER_STOPPING, "reset", "the run is over");
 
     private final MinecraftServer server;
     private final UnderstudyData data;
@@ -70,8 +86,16 @@ public class Director {
     private long ticks;
     @Nullable private Performance show;
     private final SplitCast splitCast = new SplitCast(this);
+    private final Traps traps = new Traps(this);
+    private final Ambience ambience = new Ambience(this);
+    private final CallLearner callLearner = new CallLearner();
+    @Nullable private Lure lure;
+    private final Map<UUID, ArrayDeque<TrailPoint>> trails = new HashMap<>();
 
     private record Scheduled(long atTick, Runnable task) {}
+
+    /** Where a player was, a moment ago. Kept for 20 seconds (used to seal tunnels behind them). */
+    public record TrailPoint(long tick, String dimension, Vec3 pos) {}
 
     public Director(MinecraftServer server) {
         this.server = server;
@@ -102,34 +126,97 @@ public class Director {
         return ticks;
     }
 
+    Traps traps() {
+        return traps;
+    }
+
+    List<TrailPoint> trail(UUID player) {
+        ArrayDeque<TrailPoint> t = trails.get(player);
+        if (t == null) return List.of();
+        List<TrailPoint> newestFirst = new ArrayList<>(t);
+        Collections.reverse(newestFirst);
+        return newestFirst;
+    }
+
+    /**
+     * The danger level in effect: the setting, but never above HURTS when the server has PvP off, and OFF on peaceful.
+     */
+    public Danger danger() {
+        if (data.danger == Danger.OFF || server.overworld().getDifficulty() == Difficulty.PEACEFUL) return Danger.OFF;
+        if (data.danger == Danger.LETHAL && !server.isPvpAllowed()) return Danger.HURTS;
+        return data.danger;
+    }
+
+    /** Traps outside the finale may kill only from round 2, or once it's angry, or during the hunt. */
+    boolean lethalTraps() {
+        return data.season.lethalTraps(danger()) || (huntActive() && danger() == Danger.LETHAL);
+    }
+
+    /** A cooldown, shortened by rage. */
+    long scaled(long millis) {
+        return (long) (millis * data.season.cooldownFactor());
+    }
+
+    public Season.Stage stage() {
+        long day = server.overworld().getDayTime() / 24000L;
+        long before = data.season.roundStartDay;
+        Season.Stage stage = data.season.stage(day, data.intensity);
+        if (before != data.season.roundStartDay) data.setDirty();
+        return stage;
+    }
+
+    public boolean huntActive() {
+        return show != null && show.hunt != null;
+    }
+
+    private boolean busy() {
+        return show != null || splitCast.active() || lure != null || traps.busy() || ambience.busy();
+    }
+
     // ---------------------------------------------------------------- lifecycle
 
     public void tick() {
         ticks++;
         runScheduled();
-        Voice.setEnabled(data.enabled);
+        boolean running = data.enabled && !data.season.ended;
+        Voice.setEnabled(running);
         if (ticks % 20 == 0) Voice.CLIPS.sweep();
         if (ticks % 6000 == 0) Voice.CLIPS.save(voiceDir());
-        if (!data.enabled) {
-            if (show != null) endShow("disabled");
-            splitCast.end("disabled");
+        if (!running) {
+            stopEverything(data.enabled ? "the run is over" : "disabled");
             return;
         }
         if (ticks % SAMPLE_EVERY == 0) sampleHabits();
+        if (ticks % 10 == 0) recordTrails();
+        if (ticks % 20 == 0) learnCalls();
+        traps.tick();
+        ambience.tick();
+        if (lure != null && !lure.tick()) lure = null;
         if (show != null) {
             tickShow(show);
             return;
         }
         splitCast.tick();
-        if (ticks % CONSIDER_EVERY == 0 && !splitCast.active()) {
-            considerStandIn();
-            if (show == null) splitCast.consider();
+        if (ticks % CONSIDER_EVERY == 0 && !busy()) {
+            Season.Stage stage = stage();
+            if (stage != Season.Stage.REHEARSAL) {
+                considerStandIn();
+                if (show == null) splitCast.consider();
+            }
+            if (!busy() && stage == Season.Stage.DANGEROUS && danger() != Danger.OFF) considerHaunt();
         }
     }
 
+    private void stopEverything(String why) {
+        if (show != null) endShow(why);
+        splitCast.end(why);
+        if (lure != null) lure.finish(why);
+        lure = null;
+        traps.end();
+    }
+
     public void shutdown() {
-        if (show != null) endShow("curtain");
-        splitCast.end("curtain");
+        stopEverything(SERVER_STOPPING);
         scheduled.clear();
         Voice.CLIPS.save(voiceDir());
         Voice.CLIPS.clear();
@@ -164,6 +251,13 @@ public class Director {
     }
 
     public void onPlayerJoined(ServerPlayer player) {
+        traps.onPlayerJoined(player.getUUID());
+        if (data.recast.containsKey(player.getUUID()) && !(huntActive() && show.hunt.isRecast(player.getUUID()))) {
+            schedule(20, () -> {
+                ServerPlayer p = server.getPlayerList().getPlayer(player.getUUID());
+                if (p != null) restoreRecast(p);
+            });
+        }
         CastMember member = data.member(player.getUUID(), player.getGameProfile().getName());
         if (member.isCast()) rememberSkin(player, member);
         data.setDirty();
@@ -187,7 +281,24 @@ public class Director {
     }
 
     public void onPlayerLeft(ServerPlayer player) {
-        splitCast.onPlayerLeft(player.getUUID());
+        UUID id = player.getUUID();
+        splitCast.onPlayerLeft(id);
+        traps.onPlayerLeft(id);
+        ambience.onPlayerLeft(id);
+        trails.remove(id);
+        if (lure != null && lure.targetId.equals(id)) {
+            lure.finish("they left");
+            lure = null;
+        }
+    }
+
+    /** Recast players can't be read by anyone until the hunt is over. */
+    public boolean allowChat(ServerPlayer sender) {
+        if (huntActive() && show.hunt.isRecast(sender.getUUID())) {
+            sender.sendSystemMessage(Component.literal("Nobody can hear you.").withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
+            return false;
+        }
+        return true;
     }
 
     public void onPublicChat(ServerPlayer sender, String text) {
@@ -197,6 +308,12 @@ public class Director {
             if (!clean.isEmpty() && clean.length() <= MAX_LINE_LENGTH) {
                 member.addLine(clean);
                 data.setDirty();
+                Map<UUID, Vec3> others = new HashMap<>();
+                for (ServerPlayer p : ((ServerLevel) sender.level()).players()) {
+                    if (p != sender && !p.isSpectator()) others.put(p.getUUID(), p.position());
+                }
+                callLearner.onChat(sender.getUUID(), clean, sender.level().dimension().location().toString(),
+                        sender.position(), ticks, others);
             }
         }
         Performance s = show;
@@ -233,7 +350,57 @@ public class Director {
         data.setDirty();
     }
 
+    /**
+     * Every damage event on a living entity. Keeps non-lethal danger non-lethal, and turns a would-be death in the
+     * hunt into being recast when killing isn't allowed.
+     * @return false to cancel the damage
+     */
+    public boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
+        if (!(entity instanceof ServerPlayer player) || !data.enabled) return true;
+        if (!traps.allowFallDamage(player, source, amount)) return false;
+        Entity attacker = source.getEntity();
+        if (!(attacker instanceof UnderstudyEntity body)) return true;
+        boolean hunter = huntActive() && show.hunt.isFighting(body);
+        boolean lethal = hunter ? show.hunt.lethal() : lethalTraps();
+        if (lethal || player.getHealth() - amount >= 2.0F) return true;
+        if (hunter) {
+            show.hunt.capture(player);
+        } else if (player.getHealth() > 2.0F) {
+            player.setHealth(2.0F);
+        }
+        return false;
+    }
+
+    public void onDeath(LivingEntity entity) {
+        if (entity instanceof ServerPlayer player && huntActive()) show.hunt.onDeath(player);
+    }
+
+    public void onRespawn(ServerPlayer player) {
+        if (huntActive()) show.hunt.onRespawn(player);
+    }
+
+    /** Gives a recast player their game mode and place back. */
+    void restoreRecast(ServerPlayer player) {
+        UnderstudyData.Recast r = data.recast.remove(player.getUUID());
+        if (r == null) return;
+        data.setDirty();
+        ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(r.dimension())));
+        if (level == null) level = server.overworld();
+        player.teleportTo(level, r.x(), r.y(), r.z(), player.getYRot(), player.getXRot());
+        player.setGameMode(GameType.byName(r.gameMode(), GameType.SURVIVAL));
+        player.sendSystemMessage(Component.literal("You're yourself again. For now.").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+    }
+
     public void onStandInTouched(UnderstudyEntity body) {
+        if (lure != null && lure.owns(body)) {
+            lure.onTouched(body);
+            return;
+        }
+        if (huntActive() && show.hunt.isFighting(body)) {
+            // Swords do nothing. Only the light works.
+            body.level().playSound(null, body.blockPosition(), SoundEvents.SHIELD_BLOCK, SoundSource.HOSTILE, 0.6F, 0.5F);
+            return;
+        }
         if (show != null && show.body == body && !show.revealed) {
             if (show.finale) reveal(show, "touched");
             else endShow("touched");
@@ -246,10 +413,30 @@ public class Director {
     private void sampleHabits() {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             CastMember member = data.cast.get(player.getUUID());
+            if (member != null && !player.isSpectator()) member.playTicks += SAMPLE_EVERY;
             if (member == null || !member.isCast()) continue;
             if (!player.onGround() || player.isSpectator() || player.isPassenger()) continue;
             member.addSample(player.level().dimension().location().toString(), player.blockPosition());
             data.setDirty();
+        }
+    }
+
+    private void recordTrails() {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (p.isSpectator()) continue;
+            ArrayDeque<TrailPoint> t = trails.computeIfAbsent(p.getUUID(), k -> new ArrayDeque<>());
+            t.addLast(new TrailPoint(ticks, p.level().dimension().location().toString(), p.position()));
+            while (t.size() > 40) t.removeFirst();
+        }
+    }
+
+    private void learnCalls() {
+        for (CallLearner.Learned l : callLearner.tick(ticks, (id, dim) -> {
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            return p == null || !p.level().dimension().location().toString().equals(dim) ? null : p.position();
+        })) {
+            CastMember m = data.cast.get(l.speaker());
+            if (m != null && m.chatConsent && m.isCast() && m.addCallLine(l.line())) data.setDirty();
         }
     }
 
@@ -299,6 +486,8 @@ public class Director {
         if (!member.chatConsent) {
             // Habits only (or declined): it must never speak as them again, so the learned lines go too.
             member.lines.clear();
+            member.callLines.clear();
+            callLearner.forget(member.id);
             if (show != null && show.member == member) show.linesLeft = 0;
         }
         if (!habits) {
@@ -306,6 +495,10 @@ public class Director {
             member.voiceConsent = false;
             if (show != null && show.member == member) endShow("consent withdrawn");
             splitCast.endFor(member);
+            if (lure != null && lure.member == member) {
+                lure.finish("consent withdrawn");
+                lure = null;
+            }
             data.anonymise(member);
         } else {
             rememberSkin(player, member);
@@ -334,6 +527,11 @@ public class Director {
         if (member == null) return;
         if (show != null && show.member == member) endShow("forgotten");
         splitCast.endFor(member);
+        if (lure != null && lure.member == member) {
+            lure.finish("forgotten");
+            lure = null;
+        }
+        callLearner.forget(member.id);
         member.forgetLearned();
         member.chatConsent = false;
         member.habitsConsent = false;
@@ -349,7 +547,7 @@ public class Director {
     private void considerStandIn() {
         if (server.getPlayerList().getPlayerCount() == 0) return;
         Intensity intensity = data.intensity;
-        if (System.currentTimeMillis() - data.lastPerformanceMillis < intensity.cooldownMillis) return;
+        if (System.currentTimeMillis() - data.lastPerformanceMillis < scaled(intensity.cooldownMillis)) return;
         if (random.nextDouble() > intensity.chancePerCheck) return;
         boolean finaleDue = data.performancesSinceCurtain >= intensity.curtainAfter;
         List<CastMember> candidates = data.cast.values().stream()
@@ -378,6 +576,12 @@ public class Director {
     @Nullable
     public String startStandIn(CastMember member, boolean forced, boolean finale) {
         if (show != null) return "A performance is already running.";
+        if (data.season.ended) return "The Understudy has left the theatre on this world (/understudy reset starts the story again).";
+        if (lure != null) {
+            if (!forced) return "A lure is running.";
+            lure.finish("cut for a Stand-In");
+            lure = null;
+        }
         if (splitCast.active()) {
             if (!forced) return "A scene is running.";
             splitCast.end("cut for a Stand-In");
@@ -491,6 +695,10 @@ public class Director {
             endShow("vanished");
             return;
         }
+        if (s.hunt != null) {
+            s.hunt.tick();
+            return;
+        }
         if (s.revealed) {
             tickReveal(s);
             return;
@@ -569,6 +777,11 @@ public class Director {
             }
         }
         s.level.playSound(null, s.body.blockPosition(), SoundEvents.BELL_RESONATE, SoundSource.HOSTILE, 2.0F, 0.5F);
+        if (s.finale && danger() != Danger.OFF) {
+            // No bow this time. It's off book (unless nobody here can be hunted: creative or spectator).
+            Hunt hunt = new Hunt(this, s);
+            if (hunt.start()) s.hunt = hunt;
+        }
     }
 
     private void tickReveal(Performance s) {
@@ -583,20 +796,75 @@ public class Director {
         if (t >= (s.finale ? 140 : 80)) endShow(s.finale ? "curtain call (" + s.revealCause + ")" : s.revealCause);
     }
 
-    /** End of Act IV: everyone gets the Playbill, and the next season begins. */
-    private void curtainCall() {
+    /**
+     * End of a finale. Winning moves the story on (and after enough wins, ends it for good); losing makes it angrier;
+     * a draw brings the finale back soon. Everyone gets the Playbill.
+     */
+    private void finishRound(Finale finale) {
+        Season season = data.season;
+        int roundBefore = season.round;
+        Season.Result result = switch (finale) {
+            case BOW, WIN -> season.win(data.rounds, data.endless);
+            case LOSS -> season.loss();
+            case DRAW -> season.draw();
+        };
+        String title;
+        String subtitle;
+        String summary;
+        switch (result) {
+            case TRUE_ENDING -> {
+                title = "CLOSING NIGHT";
+                subtitle = "The role is yours now.";
+                summary = "Closing night. The cast won round " + roundBefore + ", the last one. The Understudy has left the theatre.";
+            }
+            case NEXT_ROUND -> {
+                title = "CURTAIN";
+                subtitle = finale == Finale.BOW ? "Thank you for rehearsing with me." : "You found me. I'll learn my lines better.";
+                summary = "Round " + roundBefore + " of " + (data.endless ? "\u221e" : data.rounds) + ": "
+                        + (finale == Finale.BOW ? "it took a bow." : "the cast won. It will be back, stronger.");
+            }
+            case ANGRIER -> {
+                title = "RECAST";
+                subtitle = "Thank you for the role.";
+                summary = "Round " + roundBefore + ": it won. Everyone was recast. It's angrier now (" + season.rage + "/" + Season.MAX_RAGE + ").";
+            }
+            default -> {
+                title = "INTERMISSION";
+                subtitle = "We'll pick this up later.";
+                summary = "Round " + roundBefore + ": nobody won. The finale will be back soon.";
+            }
+        }
+        data.addPlaybill(new PlaybillEntry(System.currentTimeMillis(), "The Understudy",
+                server.getPlayerList().getPlayers().stream().map(p -> p.getGameProfile().getName()).toList(), List.of(), 0, summary), false);
+        data.performancesSinceCurtain = result == Season.Result.DRAW ? Math.max(0, data.intensity.curtainAfter - 2) : 0;
+        data.curtains++;
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            p.connection.send(new ClientboundSetTitlesAnimationPacket(10, 80, 30));
-            p.connection.send(new ClientboundSetTitleTextPacket(Component.literal("CURTAIN").withStyle(ChatFormatting.DARK_RED)));
-            p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("Thank you for rehearsing with me.")
-                    .withStyle(ChatFormatting.GRAY)));
+            p.connection.send(new ClientboundSetTitlesAnimationPacket(10, 90, 30));
+            p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(title).withStyle(ChatFormatting.DARK_RED)));
+            p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal(subtitle).withStyle(ChatFormatting.GRAY)));
             give(p, PlaybillBook.create(data));
         }
         for (CastMember m : data.cast.values()) {
             if (m.isCast() && server.getPlayerList().getPlayer(m.id) == null) data.pendingPlaybill.add(m.id);
         }
-        data.curtains++;
+        if (result == Season.Result.TRUE_ENDING) {
+            server.getPlayerList().broadcastSystemMessage(Component.literal("The Understudy has left the theatre.")
+                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC), false);
+        }
+        data.setDirty();
+    }
+
+    /** Ops only: starts the whole story again on this world. What it learned about the cast is kept. */
+    public void resetStory() {
+        stopEverything("reset");
+        data.season.reset();
         data.performancesSinceCurtain = 0;
+        data.curtains = 0;
+        data.playbill.clear();
+        data.pendingPlaybill.clear();
+        data.usedLures.clear();
+        data.lastPerformanceMillis = 0;
+        data.lastSceneMillis = 0;
         data.setDirty();
     }
 
@@ -608,7 +876,12 @@ public class Director {
 
     public void onSpotlightCaught(ServerPlayer accuser, UnderstudyEntity body) {
         if (show != null && show.body == body) {
-            if (!show.revealed) reveal(show, "caught in the spotlight by " + accuser.getGameProfile().getName());
+            if (show.hunt != null) show.hunt.onSpotlight(accuser);
+            else if (!show.revealed) reveal(show, "caught in the spotlight by " + accuser.getGameProfile().getName());
+            return;
+        }
+        if (lure != null && lure.owns(body)) {
+            lure.onSpotlight(body);
             return;
         }
         splitCast.onSpotlight(accuser, body);
@@ -617,6 +890,7 @@ public class Director {
     /** Wrong accusation: the real friend glows, the accuser hears applause, and the Understudy comes back sooner. */
     public void onSpotlightWrong(ServerPlayer accuser, ServerPlayer accused) {
         if (!data.enabled) return;
+        if (huntActive()) show.hunt.onWrongSpotlight();
         accused.addEffect(new MobEffectInstance(MobEffects.GLOWING, 200, 0, false, false));
         accuser.sendSystemMessage(Component.literal("Somewhere, someone is clapping.")
                 .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
@@ -641,6 +915,100 @@ public class Director {
         if (ServerPlayNetworking.canSend(target, FakeChatPayload.TYPE)) {
             ServerPlayNetworking.send(target, new FakeChatPayload(member.id, member.name, text));
         }
+    }
+
+    /** A chat line "from" a cast member that everyone receives. */
+    void speakToAll(CastMember member, String text) {
+        FakeChatPayload payload = new FakeChatPayload(member.id, member.name, text);
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (ServerPlayNetworking.canSend(p, FakeChatPayload.TYPE)) ServerPlayNetworking.send(p, payload);
+        }
+    }
+
+    void onLureFinished(Lure finished) {
+        if (lure == finished) lure = null;
+    }
+
+    // ---------------------------------------------------------------- haunts (traps, lures, echoes)
+
+    /** Every 30 s once traps are unlocked: maybe one thing happens to one player who is alone. */
+    private void considerHaunt() {
+        List<ServerPlayer> candidates = server.getPlayerList().getPlayers().stream().filter(traps::canHaunt).toList();
+        if (candidates.isEmpty()) return;
+        double chance = data.intensity.hauntChance * (1 + 0.5 * data.season.rage);
+        if (random.nextDouble() > chance) return;
+        ServerPlayer target = candidates.get(random.nextInt(candidates.size()));
+        boolean under = Stagecraft.underground(target);
+        boolean budget = traps.dangerousBudgetLeft(target);
+        boolean lethal = lethalTraps();
+        List<Supplier<String>> options = new ArrayList<>();
+        addOption(options, 3, () -> startLure(target, null, false));
+        if (budget && under) addOption(options, 2, () -> traps.bait(target, lethal, false, null));
+        if (budget) addOption(options, 1, () -> traps.collapse(target, lethal, false));
+        if (under) addOption(options, 2, () -> {
+            String e = traps.seal(target, false);
+            if (e == null) traps.lightsOut(target);
+            return e;
+        });
+        if (under || target.level().isNight()) addOption(options, 1, () -> traps.lightsOut(target));
+        if (under) addOption(options, 1, () -> ambience.echo(target, false));
+        Collections.shuffle(options, new java.util.Random(random.nextLong()));
+        for (Supplier<String> option : options) {
+            if (option.get() == null) {
+                traps.markHaunted(target.getUUID());
+                return;
+            }
+        }
+    }
+
+    private static void addOption(List<Supplier<String>> options, int weight, Supplier<String> option) {
+        for (int i = 0; i < weight; i++) options.add(option);
+    }
+
+    /**
+     * Lures {@code target} with a friend's call. With no member given, picks a cast member whose real self is far away.
+     * @return null on success, or why not
+     */
+    @Nullable
+    public String startLure(ServerPlayer target, @Nullable CastMember member, boolean forced) {
+        if (lure != null) return "A lure is already running.";
+        if (!forced && busy()) return "Something else is running.";
+        if (member == null) {
+            String dim = target.level().dimension().location().toString();
+            List<CastMember> options = data.cast.values().stream()
+                    .filter(CastMember::isCast)
+                    .filter(m -> !m.id.equals(target.getUUID()))
+                    .filter(m -> m.cells.containsKey(dim))
+                    .toList();
+            if (options.isEmpty()) return "No other cast member has been learned in this dimension yet.";
+            member = options.get(random.nextInt(options.size()));
+        }
+        Object result = Lure.start(this, target, member, forced);
+        if (result instanceof String error) return error;
+        lure = (Lure) result;
+        return null;
+    }
+
+    /** Stage-manager cues for traps. Forced: skips "alone", play time and cooldowns, but never the base rule. */
+    @Nullable
+    public String cueTrap(ServerPlayer target, Traps.Kind kind) {
+        if (danger() == Danger.OFF) return "Danger is off (/understudy danger hurts|lethal), or the server is on peaceful.";
+        boolean lethal = lethalTraps();
+        return switch (kind) {
+            case COLLAPSE -> traps.collapse(target, lethal, true);
+            case ORE -> traps.bait(target, lethal, true, null);
+            case LIGHTSOUT -> traps.lightsOut(target);
+            case SEALED -> {
+                String e = traps.seal(target, true);
+                if (e == null) traps.lightsOut(target);
+                yield e;
+            }
+        };
+    }
+
+    @Nullable
+    public String cueEcho(ServerPlayer target) {
+        return ambience.echo(target, true);
     }
 
     /** The member's most-used block that is safe to place (or fake), or null if they haven't built anything. */
@@ -684,6 +1052,14 @@ public class Director {
             s.blocksPlaced++;
             budget--;
         }
+        if (danger() != Danger.OFF) {
+            if (random.nextFloat() < 0.5F) {
+                String framed = Mischief.frameChests(data, s.level, s.member, random);
+                if (framed != null) s.mischief.add(framed);
+            }
+            int doors = Mischief.openDoors(s.level, s.buildSite);
+            if (doors > 0) s.mischief.add("left " + doors + " door(s) open");
+        }
     }
 
     private static boolean isSafeEvidence(ServerLevel level, Block block) {
@@ -704,6 +1080,11 @@ public class Director {
         Performance s = show;
         if (s == null) return;
         show = null;
+        Finale finale = Finale.BOW;
+        if (s.hunt != null) {
+            s.hunt.cleanup();
+            finale = s.hunt.outcome == null ? Finale.DRAW : s.hunt.outcome;
+        }
         if (reason.equals("exit") && !s.evidenceDone) leaveEvidence(s);
         if (!s.memberOnline && !s.identityDropped) {
             FakePresence.announceLeave(server, s.member);
@@ -713,9 +1094,10 @@ public class Director {
         long now = System.currentTimeMillis();
         // Caught in the spotlight: it rests twice as long before going on again.
         data.lastPerformanceMillis = !s.finale && s.revealCause.startsWith("caught") ? now + data.intensity.cooldownMillis : now;
+        String exit = s.mischief.isEmpty() ? reason : reason + "; " + String.join("; ", s.mischief);
         data.addPlaybill(new PlaybillEntry(now, s.member.name, List.copyOf(s.witnesses),
-                List.copyOf(s.said), s.blocksPlaced, reason));
-        if (s.finale && s.revealed) curtainCall();
+                List.copyOf(s.said), s.blocksPlaced, exit));
+        if (s.finale && s.revealed && !QUIET_ENDINGS.contains(reason)) finishRound(finale);
     }
 
     public boolean isPerforming() {

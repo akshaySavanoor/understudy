@@ -1,0 +1,419 @@
+package dev.understudy.director;
+
+import dev.understudy.data.CastMember;
+import dev.understudy.data.PlaybillEntry;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Real danger, with rules that keep it fair:
+ * <ul>
+ *   <li>Only ever breaks or places <b>natural</b> blocks (stone, deepslate, dirt...), never near anyone's builds or spawn.</li>
+ *   <li>Only targets a player who is alone, has played long enough, and hasn't been hit recently.</li>
+ *   <li>At most a few dangerous traps per player per session; round 1 traps hurt but can't kill.</li>
+ * </ul>
+ */
+public final class Traps {
+    public enum Kind {
+        COLLAPSE, ORE, LIGHTSOUT, SEALED;
+
+        public String id() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    static final int MIN_DROP = 5;
+    static final int MAX_SAFE_DROP = 14;
+    static final int MAX_LETHAL_DROP = 40;
+    private static final int BAIT_TICKS = 1800;
+    private static final int FALL_PROTECTION_TICKS = 200;
+    private static final int LIGHTS_RADIUS = 16;
+    private static final int LIGHTS_OUT_TICKS = 1200;
+
+    private final Director director;
+    private final RandomSource random = RandomSource.create();
+    private final Map<UUID, Long> lastHauntMillis = new HashMap<>();
+    private final Map<UUID, Integer> dangerousThisSession = new HashMap<>();
+    private final Map<UUID, Victim> victims = new HashMap<>();
+    @Nullable private Bait bait;
+
+    private record Victim(long untilTick, boolean lethal) {}
+
+    private record Plan(List<BlockPos> toBreak, int drop) {}
+
+    private static final class Bait {
+        final UUID targetId;
+        final String targetName;
+        final ServerLevel level;
+        final BlockPos wall;
+        final BlockPos stand;
+        final long expires;
+        final boolean lethal;
+        @Nullable final String castName;
+
+        Bait(ServerPlayer target, ServerLevel level, BlockPos wall, BlockPos stand, long expires, boolean lethal, @Nullable String castName) {
+            this.targetId = target.getUUID();
+            this.targetName = target.getGameProfile().getName();
+            this.level = level;
+            this.wall = wall;
+            this.stand = stand;
+            this.expires = expires;
+            this.lethal = lethal;
+            this.castName = castName;
+        }
+    }
+
+    Traps(Director director) {
+        this.director = director;
+    }
+
+    boolean busy() {
+        return bait != null;
+    }
+
+    // ---------------------------------------------------------------- eligibility
+
+    void onPlayerJoined(UUID id) {
+        dangerousThisSession.remove(id);
+    }
+
+    /** Alone, played long enough, not near spawn, and not haunted recently. Forced cues skip all of that. */
+    boolean canHaunt(ServerPlayer player) {
+        if (!Stagecraft.vulnerable(player) || !Stagecraft.alone(player)) return false;
+        CastMember member = director.data().cast.get(player.getUUID());
+        if (member == null || member.playTicks < director.data().intensity.minPlayTicks) return false;
+        if (Stagecraft.nearSpawn((ServerLevel) player.level(), player.blockPosition())) return false;
+        Long last = lastHauntMillis.get(player.getUUID());
+        return last == null || System.currentTimeMillis() - last >= director.scaled(director.data().intensity.trapCooldownMillis);
+    }
+
+    boolean dangerousBudgetLeft(ServerPlayer player) {
+        return dangerousThisSession.getOrDefault(player.getUUID(), 0) < director.data().intensity.trapsPerSession;
+    }
+
+    void markHaunted(UUID id) {
+        lastHauntMillis.put(id, System.currentTimeMillis());
+    }
+
+    // ---------------------------------------------------------------- collapse
+
+    /** The natural floor under the player cracks and gives way into the cave below. */
+    @Nullable
+    String collapse(ServerPlayer target, boolean lethal, boolean forced) {
+        ServerLevel level = (ServerLevel) target.level();
+        if (!target.onGround()) return target.getGameProfile().getName() + " isn't standing on the ground.";
+        Plan plan = planCollapse(level, floorUnder(target), lethal, forced);
+        if (plan == null) return "There's no natural floor with a " + MIN_DROP + "-" + (lethal ? MAX_LETHAL_DROP : MAX_SAFE_DROP)
+                + " block drop under " + target.getGameProfile().getName() + " (and nothing is ever broken near builds"
+                + (forced ? ")." : " or spawn).");
+        execute(level, plan, target, lethal);
+        dangerousThisSession.merge(target.getUUID(), 1, Integer::sum);
+        note(target, null, "the floor gave way (" + plan.drop() + " blocks)");
+        return null;
+    }
+
+    private static List<BlockPos> floorUnder(ServerPlayer player) {
+        AABB box = player.getBoundingBox();
+        int y = (int) Math.floor(box.minY - 0.01);
+        List<BlockPos> floor = new ArrayList<>();
+        for (BlockPos p : BlockPos.betweenClosed((int) Math.floor(box.minX), y, (int) Math.floor(box.minZ),
+                (int) Math.floor(box.maxX - 1e-4), y, (int) Math.floor(box.maxZ - 1e-4))) {
+            if (!player.level().getBlockState(p).getCollisionShape(player.level(), p).isEmpty()) floor.add(p.immutable());
+        }
+        return floor;
+    }
+
+    @Nullable
+    private Plan planCollapse(ServerLevel level, List<BlockPos> floor, boolean lethal, boolean forced) {
+        if (floor.isEmpty()) return null;
+        List<BlockPos> toBreak = new ArrayList<>();
+        int drop = 0;
+        for (BlockPos top : floor) {
+            if (Stagecraft.inBaseZone(director.data(), level, top)) return null;
+            if (!forced && Stagecraft.nearSpawn(level, top)) return null;
+            BlockPos cur = top;
+            int thickness = 0;
+            while (thickness < 2 && Stagecraft.isNatural(level.getBlockState(cur))) {
+                toBreak.add(cur);
+                thickness++;
+                cur = cur.below();
+                if (open(level, cur)) break;
+            }
+            if (thickness == 0 || !open(level, cur)) return null;
+            int air = 0;
+            while (air <= MAX_LETHAL_DROP && open(level, cur)) {
+                air++;
+                cur = cur.below();
+            }
+            if (!safeLanding(level.getBlockState(cur))) return null;
+            drop = Math.max(drop, air + thickness);
+        }
+        if (drop < MIN_DROP || drop > (lethal ? MAX_LETHAL_DROP : MAX_SAFE_DROP)) return null;
+        return new Plan(toBreak, drop);
+    }
+
+    private static boolean open(ServerLevel level, BlockPos pos) {
+        BlockState s = level.getBlockState(pos);
+        return level.isLoaded(pos) && s.getFluidState().isEmpty() && s.getCollisionShape(level, pos).isEmpty();
+    }
+
+    /** No lava, no water to make it pointless, no void, nothing cheap. */
+    private static boolean safeLanding(BlockState s) {
+        return !s.isAir() && s.getFluidState().isEmpty() && !s.is(Blocks.MAGMA_BLOCK) && !s.is(Blocks.POWDER_SNOW)
+                && !s.is(Blocks.POINTED_DRIPSTONE) && !s.is(Blocks.COBWEB) && !s.is(Blocks.HAY_BLOCK)
+                && !s.is(BlockTags.BEDS) && !s.is(Blocks.SLIME_BLOCK) && !s.is(Blocks.HONEY_BLOCK);
+    }
+
+    /** Cracks spread for under a second (time to jump away), then the floor goes. */
+    private void execute(ServerLevel level, Plan plan, ServerPlayer target, boolean lethal) {
+        int breakerBase = -100_000 - random.nextInt(100_000);
+        List<BlockPos> blocks = plan.toBreak();
+        for (int stage = 0; stage < 3; stage++) {
+            int progress = 3 + stage * 3;
+            director.schedule(stage * 5, () -> {
+                for (int i = 0; i < blocks.size(); i++) level.destroyBlockProgress(breakerBase - i, blocks.get(i), progress);
+                level.playSound(null, blocks.get(0), SoundEvents.STONE_HIT, SoundSource.BLOCKS, 1.0F, 0.5F + random.nextFloat() * 0.2F);
+            });
+        }
+        UUID id = target.getUUID();
+        director.schedule(16, () -> {
+            for (int i = 0; i < blocks.size(); i++) {
+                BlockPos pos = blocks.get(i);
+                level.destroyBlockProgress(breakerBase - i, pos, -1);
+                if (Stagecraft.isNatural(level.getBlockState(pos))) level.destroyBlock(pos, false);
+            }
+            level.playSound(null, blocks.get(0), SoundEvents.DEEPSLATE_BREAK, SoundSource.BLOCKS, 1.4F, 0.5F);
+            victims.put(id, new Victim(director.ticks() + FALL_PROTECTION_TICKS, lethal));
+        });
+    }
+
+    /**
+     * Called for every damage event. A fall caused by a non-lethal trap never takes a player below one heart.
+     * @return false to cancel the damage
+     */
+    boolean allowFallDamage(ServerPlayer player, DamageSource source, float amount) {
+        if (!source.is(DamageTypes.FALL)) return true;
+        Victim v = victims.get(player.getUUID());
+        if (v == null) return true;
+        if (director.ticks() > v.untilTick()) {
+            victims.remove(player.getUUID());
+            return true;
+        }
+        victims.remove(player.getUUID());
+        if (v.lethal() || player.getHealth() - amount >= 2.0F) return true;
+        if (player.getHealth() > 2.0F) player.setHealth(2.0F);
+        return false;
+    }
+
+    // ---------------------------------------------------------------- fake ore (bait)
+
+    /**
+     * Only {@code target} sees diamonds in a cave wall. The natural floor in front of them is hollow:
+     * step up to mine them, and it gives way.
+     */
+    @Nullable
+    String bait(ServerPlayer target, boolean lethal, boolean forced, @Nullable String castName) {
+        if (bait != null) return "A bait is already set.";
+        ServerLevel level = (ServerLevel) target.level();
+        BlockPos origin = target.blockPosition();
+        for (int attempt = 0; attempt < 400; attempt++) {
+            int dx = random.nextInt(21) - 10;
+            int dz = random.nextInt(21) - 10;
+            if (dx * dx + dz * dz < 9) continue;
+            BlockPos stand = origin.offset(dx, random.nextInt(7) - 3, dz);
+            if (!Director.standable(level, stand)) continue;
+            Plan plan = planCollapse(level, List.of(stand.below()), lethal, forced);
+            if (plan == null) continue;
+            BlockPos wall = wallBeside(level, stand);
+            if (wall == null) continue;
+            BlockState real = level.getBlockState(wall);
+            BlockState ore = real.is(Blocks.DEEPSLATE) || real.is(Blocks.TUFF) || wall.getY() < 0
+                    ? Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState() : Blocks.DIAMOND_ORE.defaultBlockState();
+            target.connection.send(new ClientboundBlockUpdatePacket(wall, ore));
+            bait = new Bait(target, level, wall, stand, director.ticks() + BAIT_TICKS, lethal, castName);
+            dangerousThisSession.merge(target.getUUID(), 1, Integer::sum);
+            return null;
+        }
+        return "No hollow natural floor next to a stone wall within 10 blocks of " + target.getGameProfile().getName() + ".";
+    }
+
+    @Nullable
+    private BlockPos wallBeside(ServerLevel level, BlockPos stand) {
+        List<Direction> dirs = new ArrayList<>(Direction.Plane.HORIZONTAL.stream().toList());
+        Collections.shuffle(dirs, new java.util.Random(random.nextLong()));
+        for (Direction d : dirs) {
+            for (int h = 0; h <= 1; h++) {
+                BlockPos wall = stand.relative(d).above(h);
+                if (Stagecraft.isNatural(level.getBlockState(wall)) && !Stagecraft.inBaseZone(director.data(), level, wall)) return wall;
+            }
+        }
+        return null;
+    }
+
+    void tick() {
+        Bait b = bait;
+        if (b == null) return;
+        ServerPlayer target = director.server().getPlayerList().getPlayer(b.targetId);
+        if (target == null || target.level() != b.level || director.ticks() > b.expires) {
+            endBait(target, "the diamonds faded");
+            return;
+        }
+        BlockPos feet = target.blockPosition();
+        if (target.onGround() && feet.getY() == b.stand.getY() && Math.abs(feet.getX() - b.stand.getX()) <= 1
+                && Math.abs(feet.getZ() - b.stand.getZ()) <= 1) {
+            Plan plan = planCollapse(b.level, floorUnder(target), b.lethal, true);
+            if (plan == null) plan = planCollapse(b.level, List.of(b.stand.below()), b.lethal, true);
+            if (plan != null) {
+                execute(b.level, plan, target, b.lethal);
+                endBait(target, "reached for diamonds that weren't there, and the floor gave way");
+            }
+        }
+    }
+
+    private void endBait(@Nullable ServerPlayer target, String outcome) {
+        Bait b = bait;
+        if (b == null) return;
+        bait = null;
+        if (target != null && target.level() == b.level) target.connection.send(new ClientboundBlockUpdatePacket(b.level, b.wall));
+        director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), b.castName == null ? "nobody" : b.castName,
+                List.of(b.targetName), List.of(), 0, "only " + b.targetName + " (trap): " + outcome), false);
+    }
+
+    void onPlayerLeft(UUID id) {
+        if (bait != null && bait.targetId.equals(id)) endBait(null, "they left");
+        victims.remove(id);
+    }
+
+    void end() {
+        if (bait != null) endBait(director.server().getPlayerList().getPlayer(bait.targetId), "cut");
+    }
+
+    // ---------------------------------------------------------------- lights out
+
+    /** The torches around one player go out one by one, farthest first, on their screen only. Nobody else sees it. */
+    @Nullable
+    String lightsOut(ServerPlayer target) {
+        ServerLevel level = (ServerLevel) target.level();
+        BlockPos c = target.blockPosition();
+        List<BlockPos> lights = new ArrayList<>();
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-LIGHTS_RADIUS, -8, -LIGHTS_RADIUS), c.offset(LIGHTS_RADIUS, 8, LIGHTS_RADIUS))) {
+            BlockState s = level.getBlockState(p);
+            if (s.is(Blocks.TORCH) || s.is(Blocks.WALL_TORCH) || s.is(Blocks.SOUL_TORCH) || s.is(Blocks.SOUL_WALL_TORCH)
+                    || s.is(Blocks.LANTERN) || s.is(Blocks.SOUL_LANTERN)) {
+                lights.add(p.immutable());
+            }
+        }
+        if (lights.size() < 2) return "Fewer than 2 torches or lanterns near " + target.getGameProfile().getName() + ".";
+        lights.sort(Comparator.comparingDouble((BlockPos p) -> p.distSqr(c)).reversed());
+        List<BlockPos> out = lights.subList(0, Math.min(24, lights.size()));
+        UUID id = target.getUUID();
+        Stagecraft.stopMusic(target);
+        for (int i = 0; i < out.size(); i++) {
+            BlockPos pos = out.get(i);
+            director.schedule(i * 6, () -> {
+                ServerPlayer t = director.server().getPlayerList().getPlayer(id);
+                if (t == null || t.level() != level) return;
+                t.connection.send(new ClientboundBlockUpdatePacket(pos, Blocks.AIR.defaultBlockState()));
+                Stagecraft.soundFor(t, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, Vec3.atCenterOf(pos), 0.25F, 1.5F);
+            });
+        }
+        List<BlockPos> restore = List.copyOf(out);
+        director.schedule(LIGHTS_OUT_TICKS + out.size() * 6, () -> {
+            ServerPlayer t = director.server().getPlayerList().getPlayer(id);
+            if (t == null || t.level() != level) return;
+            for (BlockPos pos : restore) t.connection.send(new ClientboundBlockUpdatePacket(level, pos));
+        });
+        note(target, null, out.size() + " lights went out (only for them)");
+        return null;
+    }
+
+    // ---------------------------------------------------------------- sealed in
+
+    /** In a narrow tunnel, the way they came is quietly filled with the tunnel's own stone, behind their back. */
+    @Nullable
+    String seal(ServerPlayer target, boolean forced) {
+        if (!Stagecraft.underground(target)) return target.getGameProfile().getName() + " isn't underground.";
+        ServerLevel level = (ServerLevel) target.level();
+        Vec3 here = target.position();
+        Vec3 look = target.getViewVector(1.0F);
+        long now = director.ticks();
+        for (Director.TrailPoint point : director.trail(target.getUUID())) {
+            long age = now - point.tick();
+            if (age < 60 || age > 400 || !point.dimension().equals(level.dimension().location().toString())) continue;
+            double d = point.pos().distanceTo(here);
+            if (d < 5 || d > 12) continue;
+            Vec3 dir = point.pos().subtract(here).normalize();
+            if (look.dot(dir) > 0.2) continue;   // it happens behind them
+            BlockPos center = BlockPos.containing(point.pos()).above();
+            if (Stagecraft.inBaseZone(director.data(), level, center)) continue;
+            if (!forced && Stagecraft.nearSpawn(level, center)) continue;
+            if (openCount(level, center) > 40) continue;   // a cave room, not a tunnel: can't be sealed
+            List<BlockPos> fill = new ArrayList<>();
+            for (BlockPos p : BlockPos.betweenClosed(center.offset(-1, -1, -1), center.offset(1, 1, 1))) {
+                BlockState s = level.getBlockState(p);
+                if (!s.isAir() || level.getBrightness(LightLayer.SKY, p) > 0) continue;
+                if (Vec3.atCenterOf(p).distanceTo(target.getEyePosition()) < 3.5) continue;
+                if (!level.getEntities(null, new AABB(p)).isEmpty()) continue;
+                fill.add(p.immutable());
+            }
+            if (fill.size() < 3) continue;
+            BlockState stone = commonNatural(level, center);
+            for (BlockPos p : fill) level.setBlock(p, stone, Block.UPDATE_ALL);
+            level.playSound(null, center, SoundEvents.DEEPSLATE_PLACE, SoundSource.BLOCKS, 1.0F, 0.5F);
+            note(target, null, "the way back was sealed with " + fill.size() + " blocks of stone");
+            return null;
+        }
+        return "No narrow tunnel behind " + target.getGameProfile().getName() + " in the last 20 seconds of their path.";
+    }
+
+    private static int openCount(ServerLevel level, BlockPos center) {
+        int n = 0;
+        for (BlockPos p : BlockPos.betweenClosed(center.offset(-2, -2, -2), center.offset(2, 2, 2))) {
+            if (level.getBlockState(p).isAir()) n++;
+        }
+        return n;
+    }
+
+    private static BlockState commonNatural(ServerLevel level, BlockPos center) {
+        Map<Block, Integer> counts = new HashMap<>();
+        for (BlockPos p : BlockPos.betweenClosed(center.offset(-2, -2, -2), center.offset(2, 2, 2))) {
+            BlockState s = level.getBlockState(p);
+            if (Stagecraft.isNatural(s)) counts.merge(s.getBlock(), 1, Integer::sum);
+        }
+        return counts.entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> e.getKey().defaultBlockState())
+                .orElse(center.getY() < 0 ? Blocks.DEEPSLATE.defaultBlockState() : Blocks.STONE.defaultBlockState());
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private void note(ServerPlayer target, @Nullable String castName, String outcome) {
+        String name = target.getGameProfile().getName();
+        director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), castName == null ? "nobody" : castName,
+                List.of(name), List.of(), 0, "only " + name + " (trap): " + outcome), false);
+    }
+}

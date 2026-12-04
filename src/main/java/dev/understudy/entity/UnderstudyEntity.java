@@ -47,6 +47,7 @@ public class UnderstudyEntity extends PathfinderMob {
         return Mob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 20.0)
                 .add(Attributes.MOVEMENT_SPEED, 0.25)
+                .add(Attributes.ATTACK_DAMAGE, 4.0)
                 .add(Attributes.FOLLOW_RANGE, 64.0);
     }
 
@@ -103,6 +104,23 @@ public class UnderstudyEntity extends PathfinderMob {
         setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,
                 new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.WRITABLE_BOOK));
         getNavigation().stop();
+    }
+
+    /** Puts a costume (back) on: a friend's face and name. Used by the finale hunt to keep switching faces. */
+    public void wearCostume(UUID castId, String castName) {
+        entityData.set(TRUE_FORM, false);
+        setCast(castId, castName);
+        setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, net.minecraft.world.item.ItemStack.EMPTY);
+    }
+
+    /**
+     * The shared-flags value of {@code entity}, optionally with the invisible bit set. Sent to a single viewer, it
+     * makes a real player invisible on that one screen (used when a real friend's face "slips").
+     */
+    public static SynchedEntityData.DataValue<Byte> sharedFlags(Entity entity, boolean invisible) {
+        byte flags = entity.getEntityData().get(DATA_SHARED_FLAGS_ID);
+        if (invisible) flags |= 1 << 5;
+        return SynchedEntityData.DataValue.create(DATA_SHARED_FLAGS_ID, flags);
     }
 
     public boolean isTrueForm() {

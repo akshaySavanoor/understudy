@@ -10,6 +10,8 @@ import net.minecraft.world.item.Item;
 import dev.understudy.net.FakeChatPayload;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
@@ -78,6 +80,20 @@ public class UnderstudyMod implements ModInitializer {
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             if (director != null) director.onPlayerLeft(handler.getPlayer());
+        });
+
+        // Recast players (during a finale hunt) can't be read by anyone.
+        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) ->
+                director == null || director.allowChat(sender));
+
+        // Keeps "hurts" danger non-lethal, and turns hunt deaths into being recast when killing isn't allowed.
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
+                director == null || director.allowDamage(entity, source, amount));
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            if (director != null) director.onDeath(entity);
+        });
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            if (director != null) director.onRespawn(newPlayer);
         });
 
         // Only public chat is learned. /msg, /tell and other commands never reach this event.

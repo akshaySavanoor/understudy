@@ -1,0 +1,91 @@
+package dev.understudy.director;
+
+import dev.understudy.data.CastMember;
+import dev.understudy.data.UnderstudyData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+/** Small shared rules and effects: what counts as untouched ground, who is alone, sounds only one player hears. */
+public final class Stagecraft {
+    /** Nothing that breaks or places blocks may happen this close to anywhere a player builds. */
+    static final double BASE_RADIUS = 20;
+    static final double SPAWN_RADIUS = 48;
+    static final double ALONE_RADIUS = 48;
+
+    private Stagecraft() {}
+
+    /** Untouched natural ground: stone, deepslate, tuff, dirt, netherrack... never anything a player would build with. */
+    static boolean isNatural(BlockState state) {
+        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.BASE_STONE_NETHER)
+                || state.is(BlockTags.DIRT) || state.is(Blocks.CALCITE) || state.is(Blocks.SANDSTONE)
+                || state.is(Blocks.SMOOTH_BASALT);
+    }
+
+    /** True if {@code pos} is near any cast member's build site in this dimension. */
+    static boolean inBaseZone(UnderstudyData data, ServerLevel level, BlockPos pos) {
+        String dim = level.dimension().location().toString();
+        for (CastMember m : data.cast.values()) {
+            for (CastMember.BuildSite site : m.buildSites) {
+                if (site.dimension().equals(dim) && site.pos().closerThan(pos, BASE_RADIUS)) return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean nearSpawn(ServerLevel level, BlockPos pos) {
+        return level.dimension() == Level.OVERWORLD && level.getSharedSpawnPos().closerThan(pos, SPAWN_RADIUS);
+    }
+
+    /** No other (non-spectator) player within {@link #ALONE_RADIUS}: nobody nearby can confirm what they saw. */
+    static boolean alone(ServerPlayer player) {
+        for (ServerPlayer other : ((ServerLevel) player.level()).players()) {
+            if (other != player && !other.isSpectator() && other.distanceTo(player) < ALONE_RADIUS) return false;
+        }
+        return true;
+    }
+
+    static boolean underground(ServerPlayer player) {
+        BlockPos eye = BlockPos.containing(player.getEyePosition());
+        return player.level().getBrightness(LightLayer.SKY, eye) == 0;
+    }
+
+    /** Can this player be targeted by anything that hurts? */
+    static boolean vulnerable(ServerPlayer player) {
+        return !player.isSpectator() && !player.isCreative() && player.isAlive();
+    }
+
+    static void soundFor(ServerPlayer player, SoundEvent sound, SoundSource source, Vec3 at, float volume, float pitch) {
+        soundFor(player, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), source, at, volume, pitch);
+    }
+
+    static void soundFor(ServerPlayer player, Holder<SoundEvent> sound, SoundSource source, Vec3 at, float volume, float pitch) {
+        player.connection.send(new ClientboundSoundPacket(sound, source, at.x, at.y, at.z, volume, pitch,
+                player.getRandom().nextLong()));
+    }
+
+    /** The background music cuts out right before something happens. */
+    static void stopMusic(ServerPlayer player) {
+        player.connection.send(new ClientboundStopSoundPacket(null, SoundSource.MUSIC));
+    }
+
+    /** A point {@code distance} blocks from {@code from} in the direction of {@code to}. */
+    static Vec3 toward(Vec3 from, Vec3 to, double distance) {
+        Vec3 dir = to.subtract(from);
+        double len = dir.length();
+        if (len < 1e-3) return to;
+        return from.add(dir.scale(Math.min(distance, len) / len));
+    }
+}

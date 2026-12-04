@@ -39,6 +39,10 @@ final class Performance {
     /** The borrowed name already "left the game" at the reveal. */
     boolean identityDropped;
     String revealCause = "";
+    /** Act IV with danger on: the hunt that replaces the bow. */
+    @org.jetbrains.annotations.Nullable Hunt hunt;
+    /** What the Stand-In got up to (moved chests, opened doors), for the Playbill. */
+    final List<String> mischief = new ArrayList<>();
 
     Performance(CastMember member, ServerLevel level, UnderstudyEntity body, long startTick, int durationTicks,
                 int latency, List<BlockPos> route, BlockPos buildSite) {

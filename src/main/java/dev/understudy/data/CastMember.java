@@ -20,6 +20,7 @@ public class CastMember {
     public static final int MAX_LINES = 400;
     public static final int MAX_CELLS_PER_DIMENSION = 300;
     public static final int MAX_BUILD_SITES = 24;
+    public static final int MAX_CALL_LINES = 30;
 
     public final UUID id;
     public String name;
@@ -30,7 +31,14 @@ public class CastMember {
     @Nullable public String skinValue;
     @Nullable public String skinSignature;
     public long samples;
+    /** Ticks this player has spent on the world. Nothing can hurt them before the intensity's minimum. */
+    public long playTicks;
     public final List<String> lines = new ArrayList<>();
+    /**
+     * Lines that actually made a friend walk over (learned by watching, never by understanding the words),
+     * so lures sound like this player in any language. Only kept with chat consent.
+     */
+    public final List<String> callLines = new ArrayList<>();
     /** dimension id -> cell key -> {x, y, z, visits} */
     public final Map<String, Map<Long, int[]>> cells = new HashMap<>();
     public final Map<String, Integer> palette = new HashMap<>();
@@ -53,6 +61,7 @@ public class CastMember {
         skinSignature = null;
         samples = 0;
         lines.clear();
+        callLines.clear();
         cells.clear();
         palette.clear();
         buildSites.clear();
@@ -61,6 +70,14 @@ public class CastMember {
     public void addLine(String line) {
         lines.add(line);
         while (lines.size() > MAX_LINES) lines.remove(0);
+    }
+
+    /** @return true if the line was new */
+    public boolean addCallLine(String line) {
+        if (callLines.contains(line)) return false;
+        callLines.add(line);
+        while (callLines.size() > MAX_CALL_LINES) callLines.remove(0);
+        return true;
     }
 
     public void addSample(String dimension, BlockPos pos) {
@@ -109,10 +126,14 @@ public class CastMember {
         if (skinValue != null) tag.putString("skin", skinValue);
         if (skinSignature != null) tag.putString("skinSig", skinSignature);
         tag.putLong("samples", samples);
+        tag.putLong("playTicks", playTicks);
 
         ListTag lineTags = new ListTag();
         for (String l : lines) lineTags.add(StringTag.valueOf(l));
         tag.put("lines", lineTags);
+        ListTag callTags = new ListTag();
+        for (String l : callLines) callTags.add(StringTag.valueOf(l));
+        tag.put("calls", callTags);
 
         ListTag cellTags = new ListTag();
         cells.forEach((dim, map) -> map.values().forEach(c -> {
@@ -147,7 +168,9 @@ public class CastMember {
         if (tag.contains("skin")) m.skinValue = tag.getString("skin");
         if (tag.contains("skinSig")) m.skinSignature = tag.getString("skinSig");
         m.samples = tag.getLong("samples");
+        m.playTicks = tag.getLong("playTicks");
         for (Tag t : tag.getList("lines", Tag.TAG_STRING)) m.lines.add(t.getAsString());
+        for (Tag t : tag.getList("calls", Tag.TAG_STRING)) m.callLines.add(t.getAsString());
         for (Tag t : tag.getList("cells", Tag.TAG_COMPOUND)) {
             CompoundTag ct = (CompoundTag) t;
             int[] c = ct.getIntArray("c");

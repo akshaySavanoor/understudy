@@ -7,6 +7,9 @@ import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.voice.Voice;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -34,11 +37,13 @@ import java.util.UUID;
  *   <li>WHISPER: a chat line "from" a friend that only you receive.</li>
  *   <li>EVIDENCE: a block from a friend's palette that only exists on your screen. Touch it and it's gone.</li>
  *   <li>VOICE: a friend's real recorded voice, right behind you, while they're nowhere near (Simple Voice Chat).</li>
+ *   <li>FLICKER: the <i>real</i> friend, standing right there, slips into the faceless form for a moment, on your
+ *       screen only. They can swear on Discord it's them; you saw what you saw.</li>
  * </ul>
  */
 public final class SplitCast {
     public enum Kind {
-        WATCH, WHISPER, EVIDENCE, VOICE;
+        WATCH, WHISPER, EVIDENCE, VOICE, FLICKER;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -48,10 +53,31 @@ public final class SplitCast {
     private static final double REAL_ONE_SAFE_DISTANCE = 96;
     private static final int WATCH_MAX_TICKS = 900;
     private static final int EVIDENCE_LIFETIME_TICKS = 4800;
+    private static final int FLICKER_WAIT_TICKS = 600;
+    private static final int FLICKER_TICKS = 16;
 
     private final Director director;
     private final RandomSource random = RandomSource.create();
     @Nullable private Watch watch;
+    @Nullable private Flicker flicker;
+
+    private static final class Flicker {
+        final UUID viewerId;
+        final String viewerName;
+        final CastMember member;
+        final ServerLevel level;
+        final long startTick;
+        @Nullable UnderstudyEntity body;
+        long flickerStart = -1;
+
+        Flicker(ServerPlayer viewer, CastMember member, long startTick) {
+            this.viewerId = viewer.getUUID();
+            this.viewerName = viewer.getGameProfile().getName();
+            this.member = member;
+            this.level = (ServerLevel) viewer.level();
+            this.startTick = startTick;
+        }
+    }
 
     private static final class Watch {
         final UUID viewerId;
@@ -84,7 +110,7 @@ public final class SplitCast {
     }
 
     public boolean active() {
-        return watch != null;
+        return watch != null || flicker != null;
     }
 
     // ---------------------------------------------------------------- choosing a scene
@@ -96,7 +122,7 @@ public final class SplitCast {
         List<ServerPlayer> online = director.server().getPlayerList().getPlayers().stream()
                 .filter(p -> !p.isSpectator()).toList();
         if (online.size() < 2) return;
-        if (System.currentTimeMillis() - data.lastSceneMillis < data.intensity.sceneCooldownMillis) return;
+        if (System.currentTimeMillis() - data.lastSceneMillis < director.scaled(data.intensity.sceneCooldownMillis)) return;
         if (random.nextDouble() > data.intensity.sceneChance) return;
 
         ServerPlayer viewer = online.get(random.nextInt(online.size()));
@@ -130,6 +156,7 @@ public final class SplitCast {
             if (canWhisper(member)) options.add(Kind.WHISPER);
             if (Director.topSafeBlock(member, (ServerLevel) viewer.level()) != null) options.add(Kind.EVIDENCE);
             if (realOneFarAway(member, viewer) && canSpeak(member)) options.add(Kind.VOICE);
+            if (canFlicker(member, viewer) && random.nextBoolean()) options.add(Kind.FLICKER);
         }
         if (options.isEmpty()) return "Nothing fits right now: " + member.name + " is too close to " + viewer.getGameProfile().getName()
                 + ", has no learned chat lines and no building palette yet.";
@@ -140,8 +167,10 @@ public final class SplitCast {
             case WHISPER -> whisper(viewer, member);
             case EVIDENCE -> evidence(viewer, member);
             case VOICE -> voiceBehind(viewer, member, forced);
+            case FLICKER -> startFlicker(viewer, member);
         };
-        if (error == null && chosen != Kind.WATCH) {
+        if (error == null && chosen != Kind.WHISPER && chosen != Kind.EVIDENCE) Stagecraft.stopMusic(viewer);
+        if (error == null && chosen != Kind.WATCH && chosen != Kind.FLICKER) {
             director.data().lastSceneMillis = System.currentTimeMillis();
             director.data().setDirty();
         } else if (error == null) {
@@ -154,6 +183,14 @@ public final class SplitCast {
     private boolean realOneFarAway(CastMember member, ServerPlayer viewer) {
         ServerPlayer real = director.server().getPlayerList().getPlayer(member.id);
         return real == null || real.level() != viewer.level() || real.distanceTo(viewer) > REAL_ONE_SAFE_DISTANCE;
+    }
+
+    /** The real friend is online, here, and close enough to be watched (but not touching distance). */
+    private boolean canFlicker(CastMember member, ServerPlayer viewer) {
+        ServerPlayer real = director.server().getPlayerList().getPlayer(member.id);
+        if (real == null || real == viewer || real.level() != viewer.level() || real.isSpectator()) return false;
+        double d = real.distanceTo(viewer);
+        return d >= 6 && d <= 48;
     }
 
     private boolean canWhisper(CastMember member) {
@@ -224,6 +261,77 @@ public final class SplitCast {
         return null;
     }
 
+    // ---------------------------------------------------------------- FLICKER
+
+    @Nullable
+    private String startFlicker(ServerPlayer viewer, CastMember member) {
+        if (!canFlicker(member, viewer)) return "The real " + member.name + " must be online, in the same dimension and 6-48 blocks from "
+                + viewer.getGameProfile().getName() + ".";
+        flicker = new Flicker(viewer, member, director.ticks());
+        return null;
+    }
+
+    private void tickFlicker() {
+        Flicker f = flicker;
+        if (f == null) return;
+        ServerPlayer viewer = director.server().getPlayerList().getPlayer(f.viewerId);
+        ServerPlayer real = director.server().getPlayerList().getPlayer(f.member.id);
+        long now = director.ticks();
+        if (viewer == null || real == null || viewer.level() != f.level || real.level() != f.level) {
+            endFlicker("someone left");
+            return;
+        }
+        if (f.flickerStart < 0) {
+            // Wait until the viewer is actually looking at their friend.
+            if (now - f.startTick > FLICKER_WAIT_TICKS) {
+                endFlicker("never looked");
+                return;
+            }
+            if (!isLookingAt(viewer, real) || real.distanceTo(viewer) < 4) return;
+            UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(f.level);
+            if (body == null) {
+                endFlicker("no body");
+                return;
+            }
+            body.setOnlyVisibleTo(viewer.getUUID());
+            body.setCast(f.member.id, f.member.name);
+            body.revealTrueForm();
+            body.setNoAi(true);
+            body.moveTo(real.getX(), real.getY(), real.getZ(), real.getYRot(), real.getXRot());
+            f.level.addFreshEntity(body);
+            f.body = body;
+            f.flickerStart = now;
+            Stagecraft.soundFor(viewer, SoundEvents.AMBIENT_CAVE, SoundSource.AMBIENT, real.position(), 0.6F, 0.6F);
+        }
+        UnderstudyEntity body = f.body;
+        if (body == null || body.isRemoved()) {
+            endFlicker("gone");
+            return;
+        }
+        // Their real body disappears on this one screen, and the true form stands exactly where they are.
+        viewer.connection.send(new ClientboundSetEntityDataPacket(real.getId(), List.of(UnderstudyEntity.sharedFlags(real, true))));
+        body.moveTo(real.getX(), real.getY(), real.getZ(), real.getYRot(), real.getXRot());
+        body.setYHeadRot(real.getYHeadRot());
+        if (now - f.flickerStart >= FLICKER_TICKS) endFlicker("saw the real " + f.member.name + "'s face slip");
+    }
+
+    private void endFlicker(String outcome) {
+        Flicker f = flicker;
+        if (f == null) return;
+        flicker = null;
+        if (f.body != null && !f.body.isRemoved()) f.body.discard();
+        ServerPlayer viewer = director.server().getPlayerList().getPlayer(f.viewerId);
+        ServerPlayer real = director.server().getPlayerList().getPlayer(f.member.id);
+        if (viewer != null && real != null) {
+            viewer.connection.send(new ClientboundSetEntityDataPacket(real.getId(), List.of(UnderstudyEntity.sharedFlags(real, false))));
+        }
+        if (f.flickerStart >= 0) {
+            record(f.member, f.viewerName, List.of(), 0, Kind.FLICKER, outcome);
+            director.data().lastSceneMillis = System.currentTimeMillis();
+            director.data().setDirty();
+        }
+    }
+
     // ---------------------------------------------------------------- WATCH
 
     @Nullable
@@ -276,6 +384,7 @@ public final class SplitCast {
     }
 
     void tick() {
+        tickFlicker();
         Watch w = watch;
         if (w == null) return;
         ServerPlayer viewer = director.server().getPlayerList().getPlayer(w.viewerId);
@@ -334,10 +443,10 @@ public final class SplitCast {
         if (age > WATCH_MAX_TICKS) endWatch(w.seenAt >= 0 ? "faded" : "was never noticed");
     }
 
-    private static boolean isLookingAt(ServerPlayer viewer, UnderstudyEntity body) {
-        if (!viewer.hasLineOfSight(body)) return false;
+    static boolean isLookingAt(ServerPlayer viewer, net.minecraft.world.entity.Entity target) {
+        if (!viewer.hasLineOfSight(target)) return false;
         Vec3 look = viewer.getViewVector(1.0F).normalize();
-        Vec3 toBody = body.getEyePosition().subtract(viewer.getEyePosition()).normalize();
+        Vec3 toBody = target.getEyePosition().subtract(viewer.getEyePosition()).normalize();
         return look.dot(toBody) > 0.93;
     }
 
@@ -360,10 +469,21 @@ public final class SplitCast {
 
     void onPlayerLeft(UUID id) {
         if (watch != null && (watch.viewerId.equals(id))) endWatch("the viewer left");
+        if (flicker != null && (flicker.viewerId.equals(id) || flicker.member.id.equals(id))) endFlicker("someone left");
     }
 
     /** Consent withdrawn or forgotten: stop any scene showing this member, without logging their name. */
     void endFor(CastMember member) {
+        if (flicker != null && flicker.member == member) {
+            Flicker f = flicker;
+            flicker = null;
+            if (f.body != null && !f.body.isRemoved()) f.body.discard();
+            ServerPlayer viewer = director.server().getPlayerList().getPlayer(f.viewerId);
+            ServerPlayer real = director.server().getPlayerList().getPlayer(member.id);
+            if (viewer != null && real != null) {
+                viewer.connection.send(new ClientboundSetEntityDataPacket(real.getId(), List.of(UnderstudyEntity.sharedFlags(real, false))));
+            }
+        }
         Watch w = watch;
         if (w == null || w.member != member) return;
         watch = null;
@@ -378,6 +498,7 @@ public final class SplitCast {
 
     public void end(String reason) {
         if (watch != null) endWatch(reason);
+        if (flicker != null) endFlicker(reason);
     }
 
     private void endWatch(String outcome) {

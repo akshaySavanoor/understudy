@@ -22,8 +22,13 @@ public final class PlaybillBook {
         List<PlaybillEntry> bill = data.playbill;
         SimpleDateFormat fmt = new SimpleDateFormat("MMM d, HH:mm");
         List<Filterable<Component>> pages = new ArrayList<>();
+        Season season = data.season;
+        String run = season.ended ? "Closing night."
+                : "Round " + season.round + (data.endless ? "" : " of " + data.rounds) + "."
+                + (season.rage > 0 ? "\nIt is angry (" + season.rage + "/" + Season.MAX_RAGE + ")." : "");
         pages.add(Filterable.passThrough(Component.literal("PLAYBILL\n\nEvery time the Understudy went on in someone's place.\n\n"
-                + bill.size() + " performance(s).\n\nThank you for rehearsing with me.")));
+                + bill.size() + " entr" + (bill.size() == 1 ? "y" : "ies") + ".\n" + run
+                + "\n\nThank you for rehearsing with me.")));
         int start = Math.max(0, bill.size() - (MAX_PAGES - 1));
         for (PlaybillEntry e : bill.subList(start, bill.size())) {
             StringBuilder page = new StringBuilder();

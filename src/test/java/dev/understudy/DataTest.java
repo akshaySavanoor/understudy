@@ -36,6 +36,68 @@ class DataTest {
     }
 
     @Test
+    void newFieldsSurviveSaveAndLoad() {
+        CastMember m = new CastMember(UUID.randomUUID(), "Sam");
+        m.habitsConsent = true;
+        m.playTicks = 72_000;
+        assertTrue(m.addCallLine("bro come"));
+        assertFalse(m.addCallLine("bro come"), "no duplicates");
+        for (int i = 0; i < 40; i++) m.addCallLine("call " + i);
+        assertEquals(CastMember.MAX_CALL_LINES, m.callLines.size(), "call lines are capped");
+
+        CastMember copy = CastMember.load(m.save());
+        assertEquals(72_000, copy.playTicks);
+        assertEquals(m.callLines, copy.callLines);
+
+        copy.forgetLearned();
+        assertTrue(copy.callLines.isEmpty(), "forget me also forgets call lines");
+    }
+
+    @Test
+    void worldSettingsSurviveSaveAndLoad() {
+        UnderstudyData data = new UnderstudyData();
+        data.danger = dev.understudy.data.Danger.HURTS;
+        data.rounds = 5;
+        data.endless = true;
+        data.season.loss();
+        UUID target = UUID.randomUUID();
+        data.markLureUsed(target, "vaa inga");
+        UUID recast = UUID.randomUUID();
+        data.recast.put(recast, new UnderstudyData.Recast("survival", "minecraft:overworld", 1.5, 64, -3));
+
+        net.minecraft.nbt.CompoundTag tag = data.save(new net.minecraft.nbt.CompoundTag(), null);
+        UnderstudyData copy = loadData(tag);
+        assertEquals(dev.understudy.data.Danger.HURTS, copy.danger);
+        assertEquals(5, copy.rounds);
+        assertTrue(copy.endless);
+        assertEquals(1, copy.season.rage);
+        assertTrue(copy.lureUsed(target, "vaa inga"));
+        assertFalse(copy.lureUsed(UUID.randomUUID(), "vaa inga"), "used per target, not globally");
+        assertEquals(new UnderstudyData.Recast("survival", "minecraft:overworld", 1.5, 64, -3), copy.recast.get(recast));
+    }
+
+    @Test
+    void oldWorldsGetSafeDefaults() {
+        UnderstudyData copy = loadData(new net.minecraft.nbt.CompoundTag());
+        assertEquals(dev.understudy.data.Danger.LETHAL, copy.danger);
+        assertEquals(3, copy.rounds);
+        assertFalse(copy.endless);
+        assertEquals(1, copy.season.round);
+    }
+
+    /** UnderstudyData.load is private (it's the SavedData factory); reach it the way the game does. */
+    private static UnderstudyData loadData(net.minecraft.nbt.CompoundTag tag) {
+        try {
+            var m = UnderstudyData.class.getDeclaredMethod("load", net.minecraft.nbt.CompoundTag.class,
+                    net.minecraft.core.HolderLookup.Provider.class);
+            m.setAccessible(true);
+            return (UnderstudyData) m.invoke(null, tag, null);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
     void cellsStayCapped() {
         CastMember m = new CastMember(UUID.randomUUID(), "Sam");
         for (int i = 0; i < 2000; i++) m.addSample("minecraft:overworld", new BlockPos(i * 8, 64, 0));

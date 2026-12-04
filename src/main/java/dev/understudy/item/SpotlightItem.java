@@ -27,6 +27,7 @@ import net.minecraft.world.phys.Vec3;
 public class SpotlightItem extends Item {
     private static final double RANGE = 32.0;
     private static final int COOLDOWN_TICKS = 1200;
+    private static final int HUNT_COOLDOWN_TICKS = 100;
 
     public SpotlightItem(Properties properties) {
         super(properties);
@@ -39,7 +40,9 @@ public class SpotlightItem extends Item {
             return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
         }
         level.playSound(null, player.blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.8F, 1.6F);
-        player.getCooldowns().addCooldown(this, COOLDOWN_TICKS);
+        Director active = UnderstudyMod.director();
+        // In the finale hunt it recharges in 5 seconds instead of a minute.
+        player.getCooldowns().addCooldown(this, active != null && active.huntActive() ? HUNT_COOLDOWN_TICKS : COOLDOWN_TICKS);
 
         Vec3 eye = player.getEyePosition();
         Vec3 end = eye.add(player.getViewVector(1.0F).scale(RANGE));

@@ -2,16 +2,20 @@ package dev.understudy.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.understudy.UnderstudyMod;
 import dev.understudy.data.CastMember;
+import dev.understudy.data.Danger;
 import dev.understudy.data.Intensity;
+import dev.understudy.data.Season;
 import dev.understudy.data.PlaybillBook;
 import dev.understudy.data.UnderstudyData;
 import dev.understudy.director.Director;
 import dev.understudy.director.SplitCast;
+import dev.understudy.director.Traps;
 import dev.understudy.voice.Voice;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.CommandSourceStack;
@@ -71,6 +75,19 @@ public final class UnderstudyCommands {
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                         director(c).data().cast.values().stream().filter(CastMember::isCast).map(m -> m.name), b))
                                 .executes(UnderstudyCommands::cueCurtain)))
+                        .then(literal("trap").then(argument("target", EntityArgument.player())
+                                .then(argument("kind", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                                Arrays.stream(Traps.Kind.values()).map(Traps.Kind::id), b))
+                                        .executes(UnderstudyCommands::cueTrap))))
+                        .then(literal("lure").then(argument("target", EntityArgument.player())
+                                .then(argument("cast", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                                director(c).data().cast.values().stream().filter(CastMember::isCast).map(m -> m.name), b))
+                                        .executes(UnderstudyCommands::cueLure))))
+                        .then(literal("echo").then(argument("target", EntityArgument.player())
+                                .executes(c -> result(c, director(c).cueEcho(EntityArgument.getPlayer(c, "target")),
+                                        "Their footsteps will follow them for a while."))))
                         .then(literal("end").executes(c -> {
                             director(c).splitCast().end("cut by stage manager");
                             director(c).endShow("cut by stage manager");
@@ -83,6 +100,35 @@ public final class UnderstudyCommands {
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                         Arrays.stream(Intensity.values()).map(Intensity::id), b))
                                 .executes(UnderstudyCommands::intensity)))
+                .then(literal("danger").requires(s -> s.hasPermission(2))
+                        .then(argument("level", StringArgumentType.word())
+                                .suggests((c, b) -> SharedSuggestionProvider.suggest(Arrays.stream(Danger.values()).map(Danger::id), b))
+                                .executes(UnderstudyCommands::danger)))
+                .then(literal("rounds").requires(s -> s.hasPermission(2))
+                        .then(argument("count", IntegerArgumentType.integer(1, 20)).executes(c -> {
+                            UnderstudyData data = director(c).data();
+                            data.rounds = IntegerArgumentType.getInteger(c, "count");
+                            data.setDirty();
+                            c.getSource().sendSuccess(() -> Component.literal("The true ending comes after " + data.rounds
+                                    + " finale win(s)" + (data.endless ? " (but endless mode is on)." : ".")), false);
+                            return 1;
+                        })))
+                .then(literal("endless").requires(s -> s.hasPermission(2))
+                        .then(argument("value", BoolArgumentType.bool()).executes(c -> {
+                            UnderstudyData data = director(c).data();
+                            data.endless = BoolArgumentType.getBool(c, "value");
+                            data.setDirty();
+                            c.getSource().sendSuccess(() -> Component.literal(data.endless
+                                    ? "Endless: it never leaves, and comes back stronger every round."
+                                    : "Endless off: the true ending comes after " + data.rounds + " finale win(s)."), false);
+                            return 1;
+                        })))
+                .then(literal("reset").requires(s -> s.hasPermission(2)).executes(c -> {
+                    director(c).resetStory();
+                    c.getSource().sendSuccess(() -> Component.literal("The story starts again from round 1 (what it learned about the cast is kept)."), false);
+                    return 1;
+                }))
+                .then(literal("season").requires(s -> s.hasPermission(2)).executes(UnderstudyCommands::season))
                 .then(literal("enabled").requires(s -> s.hasPermission(2))
                         .then(argument("value", BoolArgumentType.bool()).executes(c -> {
                             UnderstudyData data = director(c).data();
@@ -175,7 +221,7 @@ public final class UnderstudyCommands {
             try {
                 kind = SplitCast.Kind.valueOf(kindId.toUpperCase(java.util.Locale.ROOT));
             } catch (IllegalArgumentException e) {
-                c.getSource().sendFailure(Component.literal("Use watch, whisper, evidence or voice."));
+                c.getSource().sendFailure(Component.literal("Use watch, whisper, evidence, voice or flicker."));
                 return 0;
             }
         }
@@ -186,6 +232,78 @@ public final class UnderstudyCommands {
         }
         c.getSource().sendSuccess(() -> Component.literal("Scene cued: only " + viewer.getGameProfile().getName()
                 + " will see " + member.get().name + "."), false);
+        return 1;
+    }
+
+    private static int result(CommandContext<CommandSourceStack> c, String error, String success) {
+        if (error != null) {
+            c.getSource().sendFailure(Component.literal(error));
+            return 0;
+        }
+        c.getSource().sendSuccess(() -> Component.literal(success), false);
+        return 1;
+    }
+
+    private static int cueTrap(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer target = EntityArgument.getPlayer(c, "target");
+        String raw = StringArgumentType.getString(c, "kind");
+        Traps.Kind kind;
+        try {
+            kind = Traps.Kind.valueOf(raw.toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            c.getSource().sendFailure(Component.literal("Use collapse, ore, lightsout or sealed."));
+            return 0;
+        }
+        String name = target.getGameProfile().getName();
+        return result(c, director(c).cueTrap(target, kind), switch (kind) {
+            case COLLAPSE -> "The floor under " + name + " is cracking.";
+            case ORE -> "Diamonds only " + name + " can see are in a wall nearby. The floor in front of them is hollow.";
+            case LIGHTSOUT -> "The lights around " + name + " are going out (only for them).";
+            case SEALED -> "The tunnel behind " + name + " is sealed, and their lights are going out.";
+        });
+    }
+
+    private static int cueLure(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer target = EntityArgument.getPlayer(c, "target");
+        String name = StringArgumentType.getString(c, "cast");
+        Director d = director(c);
+        Optional<CastMember> member = d.data().byName(name);
+        if (member.isEmpty()) {
+            c.getSource().sendFailure(Component.literal("No cast member called " + name + "."));
+            return 0;
+        }
+        return result(c, d.startLure(target, member.get(), true), member.get().name + " is calling "
+                + target.getGameProfile().getName() + " over to a place they often go.");
+    }
+
+    private static int danger(CommandContext<CommandSourceStack> c) {
+        String raw = StringArgumentType.getString(c, "level");
+        try {
+            Danger level = Danger.parse(raw);
+            Director d = director(c);
+            d.data().danger = level;
+            d.data().setDirty();
+            String note = d.danger() != level ? " (in effect: " + d.danger().id() + ", because of the server's difficulty or PvP setting)" : "";
+            c.getSource().sendSuccess(() -> Component.literal("Danger set to " + level.id() + note + "."), false);
+            return 1;
+        } catch (IllegalArgumentException e) {
+            c.getSource().sendFailure(Component.literal("Use off, hurts or lethal."));
+            return 0;
+        }
+    }
+
+    private static int season(CommandContext<CommandSourceStack> c) {
+        Director d = director(c);
+        UnderstudyData data = d.data();
+        Season s = data.season;
+        String text = s.ended
+                ? "The story is over on this world (closing night). /understudy reset starts it again."
+                : String.format("Round %d of %s. Stage: %s (day %d of this round). Wins %d, losses %d, draws %d. Rage %d/%d. "
+                                + "Finale after %d more performance(s). Danger: %s. Intensity: %s.",
+                        s.round, data.endless ? "endless" : String.valueOf(data.rounds), d.stage().name().toLowerCase(java.util.Locale.ROOT),
+                        s.daysIn(d.server().overworld().getDayTime() / 24000L), s.wins, s.losses, s.draws, s.rage, Season.MAX_RAGE,
+                        Math.max(0, data.intensity.curtainAfter - data.performancesSinceCurtain), d.danger().id(), data.intensity.id());
+        c.getSource().sendSuccess(() -> Component.literal(text), false);
         return 1;
     }
 
@@ -226,7 +344,7 @@ public final class UnderstudyCommands {
             return 0;
         }
         c.getSource().sendSuccess(() -> Component.literal("Final act. The Understudy goes on as " + member.get().name
-                + " and will not log off this time."), false);
+                + " and will not log off this time." + (d.danger() == Danger.OFF ? "" : " When it's found out, the hunt begins.")), false);
         return 1;
     }
 }

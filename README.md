@@ -1,13 +1,16 @@
 # Understudy
 
-**A Minecraft horror mod that learns your friends, then plays them while they're away.**
+**A Minecraft horror mod that learns your friends, plays them while they're away, and then comes for you.**
 
-Minecraft Java **1.21.1** · **Fabric** · optional **Simple Voice Chat** · version 0.1.0 (alpha)
+Minecraft Java **1.21.1** · **Fabric** · optional **Simple Voice Chat** · version 0.5.0 (alpha)
 
 > You log in to your shared base. *"Sam joined the game."* Sam walks to the farm the way Sam always does,
 > types "ok da" the way Sam always types, adds a few planks to the wall, and logs off.
 > Later the real Sam logs in.
 > "Thanks for finishing the wall." – "…I wasn't even on."
+>
+> That night, alone in the mine, you get a message from Sam: *"vaa inga, diamonds"*. Sam is on Discord,
+> at home. You go anyway.
 
 ---
 
@@ -20,7 +23,7 @@ Minecraft Java **1.21.1** · **Fabric** · optional **Simple Voice Chat** · ver
 5. [Test it alone (solo)](#5-test-it-alone-solo)
 6. [Test it with friends](#6-test-it-with-friends)
 7. [Commands](#7-commands)
-8. [Intensity and timing](#8-intensity-and-timing)
+8. [Intensity, danger and timing](#8-intensity-danger-and-timing)
 9. [Voice and languages](#9-voice-and-languages)
 10. [Privacy and your data](#10-privacy-and-your-data)
 11. [Troubleshooting](#11-troubleshooting)
@@ -32,7 +35,7 @@ Minecraft Java **1.21.1** · **Fabric** · optional **Simple Voice Chat** · ver
 ## 1. How it works
 
 In theatre, an **understudy** learns an actor's part by watching them, then performs it when the actor is
-absent. This mod does that to your friend group.
+absent. This mod does that to your friend group. Then it stops performing and starts hunting.
 
 ### Consent first: the "audition"
 On first join every player gets a chat prompt:
@@ -45,60 +48,118 @@ On first join every player gets a chat prompt:
 | **[Decline]** | It never learns from you and never plays you |
 
 Nothing is recorded until a player says yes. `/understudy forget me` deletes everything at any time.
+(Traps and the hunt are part of the world, so they can happen to anyone playing on it.)
 
 ### What it learns
 
 | What | How |
 |---|---|
 | **How you type** | It stores your **public** chat lines and later recombines **your own words**, copying your habits (all lowercase, no full stops). It doesn't know any language, so Kannada, Hindi, Hinglish, `wru`, `ok da` all work. |
+| **How you call people** | When you send a message and a friend who was 16+ blocks away walks to that spot within a minute, that line is remembered as one of your "come here" lines. It never reads the words, so it works in any language. |
 | **Where you go** | Every 2 seconds it notes where you're standing, which gives it your favourite spots and routes. |
 | **What you build with** | The blocks you actually place, and where you were building. |
 | **Your voice** (optional) | Up to 16 short clips (0.5–4 s) of normal proximity voice. Group calls and whispers are never kept. |
 
-### The four acts
+### The story: stages, rounds and a true ending
 
-**Act I – Rehearsal.** It learns silently.
+Like the popular horror mods, it starts slow and gets worse over in-game days:
 
-**Act II – Stand-In.** While a friend is **offline** and someone else is on the base:
+| Stage | When (standard intensity) | What can happen |
+|---|---|---|
+| **Rehearsal** | Days 0–2 of round 1 | Nothing. It only learns. |
+| **Performing** | Days 3–4 | Stand-Ins (Act II) and private scenes (Act III) |
+| **Dangerous** | Day 5 on (later rounds: straight away) | Traps and lures too |
+| **Finale** | After enough performances | The hunt (Act IV) |
+
+Each finale ends a **round**:
+- **You win** (Spotlight it enough times): it retreats, and the next round starts after a short rest, stronger.
+- **It wins** (everyone recast): same round again, and it's **angrier**: shorter cooldowns and harder hunts.
+  Rage goes up to 3, and every win calms it by 1.
+- **Time runs out**: a draw, and the finale comes back soon.
+- Win **3 rounds** (`/understudy rounds` changes this) and you get the **true ending, "Closing night"**:
+  the last Playbill, and it's **gone for good** on that world. Or turn on `/understudy endless true` and it
+  never leaves.
+
+### Act II – Stand-In
+While a friend is **offline** and someone else is on the base:
 - "**Sam joined the game**", and Sam appears in the **tab list with Sam's real skin**.
 - "Sam" walks Sam's usual spots, opens doors and holds Sam's favourite block.
 - It types 1–2 lines in Sam's style, and may say a clip in Sam's real voice.
 - Ask "sam?" in chat and it may answer (sometimes out loud). When it has nothing to say it types **"line?"**,
   theatre slang for a forgotten line. That's its tell.
-- It leaves a few blocks from Sam's palette at Sam's build spot, then "**Sam left the game**".
-- If you get within 5 blocks or hit it, it logs off immediately.
-- If the real Sam connects mid-performance, the fake logs off first, so it looks like a reconnect.
+- It leaves a few blocks from Sam's palette at Sam's build spot. With danger on it also makes trouble:
+  - it may **move a stack or two from another friend's chest into Sam's chest**, so Sam gets blamed (items
+    are only ever moved, never deleted);
+  - at night it leaves up to two doors open.
+- Then "**Sam left the game**". Get within 5 blocks or hit it and it logs off immediately. If the real Sam
+  connects mid-performance, the fake logs off first, so it looks like a reconnect.
 
-**Act III – Split Cast.** Everyone is online, but **only one player** sees or hears each scene:
+### Act III – Split Cast
+Everyone is online, but **only one player** sees or hears each scene:
 
 | Scene | What one player experiences | What everyone else sees |
 |---|---|---|
 | **Watch** | "Sam" standing 14–32 blocks away, staring. Once noticed, it walks off and is gone. | Nothing. The body is never sent to them and makes no sound. |
 | **Whisper** | A chat line from Sam that only they received | Nothing, including Sam |
-| **Evidence** | A block from Sam's palette that exists only on their screen. Click it and it's gone; it fades after 4 min. | Nothing. The real world never changed. |
+| **Evidence** | A block from Sam's palette that exists only on their screen. Click it and it's gone. | Nothing. The real world never changed. |
 | **Voice** | Sam's real voice right behind them | Nothing |
+| **Flicker** | The **real** Sam, standing right there, turns into the faceless form for a moment | Nothing. Sam can swear on Discord it's them; you saw what you saw. |
 
-Watch and Voice only run while the real Sam is 96+ blocks away or in another dimension, and a Watch ends at once
-if the real Sam comes within 48 blocks. Everyone ends up with a different story.
+Watch and Voice only run while the real Sam is 96+ blocks away or in another dimension. The music cuts out
+right before most scenes.
 
-**Act IV – Curtain.** After enough performances (3 / 7 / 12 on creator / standard / subtle), the next Stand-In
-is the finale:
-1. Fake Sam stops pretending and walks straight up to the group.
-2. It types **"line?"**, and "Sam left the game" appears, but **the body stays**.
-3. It becomes its **true form**: a blank, faceless, stitched costume body, slightly too tall, holding its script.
-4. Darkness falls, a bell tolls, it **bows**, and chat says "The Understudy takes a bow."
-5. Everyone sees **CURTAIN** ("Thank you for rehearsing with me") and gets the **Playbill**: a book listing every
-   performance (who it played, who saw it, what it said). Offline cast members get theirs on their next join.
-6. If everyone is online, the finale plays someone who is *there*, so the group sees **two of them**.
+### Traps and lures (danger on, "Dangerous" stage)
+These only happen to a player who is **alone** (nobody within 48 blocks), so nobody can confirm what they saw,
+and who has played on the world for at least an hour (standard).
+
+| | What happens |
+|---|---|
+| **Lure** | A friend calls you over. It never uses a fixed message. It uses: one of that friend's own learned "come here" lines (never the same one twice on you), **or** their voice from that direction, **plus** the sound of someone mining over there. The spot is always a place that friend really goes. As you get close you see the friend there (only you), crouch-spamming "come here", and walking off out of sight. Then the ambush. |
+| **Ambush** | Diamonds in the wall over a hollow floor; or the tunnel behind you sealed, your lights going out, and something running at you that nobody else can see. |
+| **Floor collapse** | The natural floor under you cracks for under a second (jump!), then drops into the cave below. |
+| **Fake diamonds** | Only you see diamond ore in a cave wall. Step up to mine it and the floor gives way. |
+| **Lights out** | The torches around you go out one by one, farthest first, **only on your screen**. Your friend standing next to the same torches sees them lit. |
+| **Sealed in** | In a narrow tunnel, the way you came is filled with the tunnel's own stone, behind your back. |
+| **Echo** | Underground, your footsteps repeat a beat late, behind you. When you stop, one more step. |
+
+**Rules that keep it fair:**
+- It only ever breaks or places **natural** blocks (stone, deepslate, tuff, dirt, netherrack…), never
+  anything within 20 blocks of where anyone builds, and never near spawn.
+- No lava, no void, no water landings that make it pointless. Falls are 5–14 blocks in round 1.
+- **Round 1 traps can't kill** (they stop at one heart). From round 2, or when it's angry, they can, if
+  danger is `lethal`.
+- At most one dangerous trap per player per play session (3 on creator), with a cooldown between haunts.
+
+### Act IV – the finale ("Recast")
+After enough performances (3 / 7 / 12 on creator / standard / subtle), the next Stand-In is the finale:
+1. Fake Sam stops pretending and walks straight up to the group. If everyone is online it plays someone who is
+   *there*, so the group sees **two Sams**.
+2. Get close, Spotlight it, or wait, and it types **"line?"**, drops the costume and becomes its **true form**:
+   a blank, faceless, stitched body, slightly too tall.
+3. **OFF BOOK.** It turns night, the music stops, and it hunts everyone nearby. Anyone without a Spotlight is
+   handed one. You hear a heartbeat when it's close.
+   - **Swords do nothing.** Only the **Spotlight** hurts it (5 s recharge during the hunt). Hits needed:
+     2 + number of players + (round − 1), up to 6.
+   - Every so often it **wears the face of a friend who is right there** and **copies them live**: their
+     crouches, their jumps, what they're holding. "I'm the one jumping" on Discord doesn't help.
+   - Spotlighting a real friend gives it back a hit.
+4. **Caught = recast.** You become a spectator until the hunt ends. **Nobody can read your chat**, and it may
+   type *as you*. Your friends hear you on Discord saying you're dead while "you" are still in chat. On
+   `hurts` you're caught instead of dying; on `lethal` you die for real (keepInventory is respected).
+5. The end: **CURTAIN** (you won), **RECAST** (it won) or **INTERMISSION** (time ran out). Everyone gets the
+   **Playbill**: a book of everything it did, including the traps and who it framed. Recast players get their
+   game mode back, where they were caught (or at their respawn point if they died).
+
+With danger `off`, the finale is the old ending: a bow and the Curtain.
 
 ### The Spotlight (counterplay)
 Craft: **spyglass + glowstone dust + paper** (shapeless), or find it in the Tools creative tab. Right-click
-it at a suspect up to 32 blocks away. It has a 1-minute cooldown.
+it at a suspect up to 32 blocks away. It has a 1-minute cooldown (5 s during the hunt).
 
 | Target | Result |
 |---|---|
-| **The Understudy** | It's forced into its true form, caught, and rests twice as long before performing again. |
-| **Your real friend** | They glow for 10 s, you hear distant clapping, and the Understudy comes back sooner. |
+| **The Understudy** | It's forced into its true form. In a Stand-In it's caught and rests twice as long. In the hunt it's a hit. A lure's runner vanishes. |
+| **Your real friend** | They glow for 10 s, you hear distant clapping, and the Understudy comes back sooner (in the hunt it heals a hit). |
 
 ---
 
@@ -124,7 +185,7 @@ it at a suspect up to 32 blocks away. It has a 1-minute cooldown.
 3. In the Minecraft Launcher pick the **fabric-loader-1.21.1** profile, press **Play** once, then close the game.
    This creates the `mods` folder.
 4. Put these jars in your `mods` folder:
-   - `understudy-0.1.0+1.21.1.jar`
+   - `understudy-0.5.0+1.21.1.jar`
    - `fabric-api-…+1.21.1.jar`
    - `voicechat-fabric-1.21.1-….jar` (optional, for voice)
 
@@ -136,6 +197,8 @@ it at a suspect up to 32 blocks away. It has a 1-minute cooldown.
 
 5. Start the game with the **fabric-loader-1.21.1** profile. A microphone icon in game means voice chat is
    loaded; the default push-to-talk key is **V**.
+
+If you had an older Understudy jar, delete it first; only one version may be in the folder.
 
 ---
 
@@ -185,42 +248,68 @@ but Simple Voice Chat does **not** officially support Essential, so expect no vo
 Cued scares (commands) may target **yourself**, so you can test almost everything with **one account and one
 game window**. Automatic scares never do this; they only target friends.
 
-**Setup:** host locally (§4A), join `localhost`, click **[Join the cast]** and **[Allow voice]**, then in the
-server window type `op YourName` and `understudy intensity creator`. Replace `YourName` with your Minecraft name
-below.
+**Setup:** host locally (§4A), join `localhost` in **survival** mode, click **[Join the cast]** and
+**[Allow voice]**, then in the server window type `op YourName` and `understudy intensity creator`. Replace
+`YourName` with your Minecraft name below. Cued traps ignore the "alone / played an hour / cooldown" rules, but
+never the "no builds nearby" rule, so test them **away from anything you built**.
+
+**Part 1: the creepy part**
 
 | ✔ | Step | What you should see |
 |---|---|---|
-| ☐ | **1. Teach it you.** Type 3+ chat messages your normal way, place some blocks of **one type**, walk around that area for about 2 minutes, and hold **V** to say a few short things. Then run `/understudy status`. | Status shows your chat lines, places, block types and voice clips. |
-| ☐ | **2. Stand-In.** Walk about 15 blocks away from that area, then run `/understudy cue standin YourName`. | A copy of you appears at one of your spots, walks your routes, holds your block, types 1–2 lines like you, and may talk in your voice. Type `YourName?` in chat and it may answer. Walk right up to it and it disappears. |
-| ☐ | **3a. Watch.** `/understudy cue scene YourName YourName watch` | "You", 14–32 blocks away, staring at you. Look at it for about 3 s and it walks out of sight, then it's gone. |
+| ☐ | **1. Teach it you.** Type 3+ chat messages your normal way, place some blocks of **one type**, walk around that area (and down into a cave) for about 2 minutes, and hold **V** to say a few short things. Then run `/understudy status`. | Status shows your chat lines, places, block types and voice clips. |
+| ☐ | **2. Stand-In.** Walk about 15 blocks away from that area, then run `/understudy cue standin YourName`. | A copy of you appears at one of your spots, walks your routes, holds your block, types 1–2 lines like you, and may talk in your voice. Walk right up to it and it disappears. |
+| ☐ | **3a. Watch.** `/understudy cue scene YourName YourName watch` | "You", 14–32 blocks away, staring at you. Look at it for about 3 s and it walks out of sight. |
 | ☐ | **3b. Whisper.** `/understudy cue scene YourName YourName whisper` | A chat line from "you" that you never typed. |
-| ☐ | **3c. Evidence.** `/understudy cue scene YourName YourName evidence` | A block near you, from your palette. Click it and it vanishes; it was never real. |
+| ☐ | **3c. Evidence.** `/understudy cue scene YourName YourName evidence` | A block near you, from your palette. Click it and it vanishes. |
 | ☐ | **3d. Voice.** `/understudy cue scene YourName YourName voice` | Your own voice from right behind you. |
-| ☐ | **4. Spotlight.** `/give @s understudy:spotlight`, repeat step 2, then right-click the Spotlight at the copy. | It turns into the blank stitched figure, then leaves. |
-| ☐ | **5. Finale.** `/understudy cue curtain YourName` | The copy walks up to you and types "line?", then becomes the true form. Darkness, a bell, a bow, **CURTAIN** on screen, and the Playbill appears in your inventory. |
-| ☐ | **6. Playbill.** `/understudy playbill` | A book listing everything it did. |
-| ☐ | **7. Privacy.** `/understudy forget me`, then `/understudy status` | "You are not in the cast. Nothing about you is recorded." |
+
+**Part 2: the dangerous part** (go into a cave or mine with torches, away from your builds)
+
+| ✔ | Step | What you should see |
+|---|---|---|
+| ☐ | **4a. Lights out.** `/understudy cue trap YourName lightsout` | The torches around you go out one by one with a fizz. After about a minute they come back. |
+| ☐ | **4b. Echo.** `/understudy cue echo YourName`, then walk. | Your footsteps repeat a beat late, behind you. When you stop, one more step. |
+| ☐ | **4c. Sealed in.** Walk 10+ blocks along a narrow tunnel, then `/understudy cue trap YourName sealed` | The tunnel behind you is filled with stone, and the lights go out. |
+| ☐ | **4d. Collapse.** Stand on stone above a cave (5–14 blocks drop), `/understudy cue trap YourName collapse` | Cracks appear under you for under a second, then the floor drops. In round 1 the fall stops at one heart. |
+| ☐ | **4e. Fake diamonds.** Near a cave with a hollow floor, `/understudy cue trap YourName ore` | Diamond ore appears in a nearby wall. Step up to it and the floor gives way. |
+| ☐ | **4f. Lure.** Walk 15–120 blocks from one of your usual spots, then `/understudy cue lure YourName YourName` | "You" call yourself over (a learned line, your voice, or mining noises from that direction). Walk there: "you" crouch-spam and walk off, then an ambush. |
+
+**Part 3: the finale**
+
+| ✔ | Step | What you should see |
+|---|---|---|
+| ☐ | **5. Hunt.** `/understudy danger lethal` (or `hurts`), then `/understudy cue curtain YourName` and walk up to the copy. | "line?", true form, **OFF BOOK**, night, a heartbeat, and you're handed a Spotlight. It chases and hits you. Swords do nothing. Spotlight it 3 times to win: a bow, **CURTAIN**, and the Playbill. |
+| ☐ | **6. Lose on purpose.** `/understudy danger hurts`, cue the curtain again, and let it catch you. | **RECAST**: you become a spectator, your chat says "Nobody can hear you", then **RECAST** on screen and you're put back where you were. `/understudy season` shows rage 1. |
+| ☐ | **7. Story.** `/understudy season` | Round, stage, wins/losses, rage, and how many performances until the next finale. |
+| ☐ | **8. Privacy.** `/understudy forget me`, then `/understudy status` | "You are not in the cast. Nothing about you is recorded." |
+
+**When you're done testing**, run `/understudy reset` and `/understudy intensity standard`: test wins and losses
+count toward the real story (3 wins = the true ending).
 
 **What solo mode can't show:**
 - the fake "joined the game" message and tab-list entry (that needs the copied friend to be offline);
-- a wrong Spotlight accusation (that needs a second real player).
+- a wrong Spotlight accusation, the flicker, chest framing, and learned "come here" lines (they need a second
+  real player).
 
 ---
 
 ## 6. Test it with friends
 
-Two players, here called **Sam** and **Alex** (Alex is the operator). Use `understudy intensity creator`.
+Two players, here called **Sam** and **Alex** (Alex is the operator), both in survival. Use
+`understudy intensity creator`.
 
 | ✔ | Step | Expected |
 |---|---|---|
 | ☐ | Both click **[Join the cast]** and **[Allow voice]**. | |
-| ☐ | **Sam** chats 3+ lines, places blocks, walks one area for about 2 min, talks a little, then **leaves the server**. | |
-| ☐ | **Alex**: `/understudy cue standin Sam` | "Sam joined the game", Sam in the tab list with Sam's real skin, walking Sam's spots, typing like Sam. Walk up to it and "Sam left the game". |
+| ☐ | **Sam** chats 3+ lines, places blocks, walks one area for about 2 min, talks a little. Sam types "come here" (in any language) while Alex is 20+ blocks away, and Alex walks over. | Sam's "come here" line is learned. |
+| ☐ | Sam **leaves the server**. **Alex**: `/understudy cue standin Sam` | "Sam joined the game", Sam in the tab list with Sam's real skin, walking Sam's spots, typing like Sam. Walk up to it and "Sam left the game". |
 | ☐ | Sam rejoins and walks **100+ blocks away**. Alex runs `/understudy cue scene Alex Sam watch`, then the same with `whisper`, `evidence` and `voice`. | Only Alex sees or hears each one. **Sam confirms they saw nothing.** |
-| ☐ | Alex gets a Spotlight and aims it at the **real** Sam. | Sam glows, and Alex hears clapping. |
-| ☐ | Sam leaves again. Alex runs `/understudy cue curtain Sam`. | Full finale. Sam gets the Playbill on their next join. |
-| ☐ | Leave it on `standard` for a normal play session without cues. | Things happen by themselves. |
+| ☐ | Sam stands 10–40 blocks from Alex. Alex runs `/understudy cue scene Alex Sam flicker`, then looks at Sam. | For Alex only, Sam turns into the faceless form for a second. Sam sees nothing. |
+| ☐ | Alex goes into a cave alone. `/understudy cue lure Alex Sam` | "Sam" calls Alex with Sam's learned line, Sam's voice or mining noises. Alex walks over: Sam beckons and walks off, then an ambush. |
+| ☐ | Alex aims a Spotlight at the **real** Sam. | Sam glows, and Alex hears clapping. |
+| ☐ | Both in survival, together. `/understudy cue curtain Sam` | Two Sams, then the hunt. It switches to Sam's or Alex's face and copies their jumps and crouches. Spotlight it to win. |
+| ☐ | Leave it on `standard` for a normal play session without cues. | Things happen by themselves, slowly, over days. |
 
 ---
 
@@ -242,30 +331,55 @@ Two players, here called **Sam** and **Alex** (Alex is the operator). Use `under
 | Command | What it does |
 |---|---|
 | `/understudy cue standin <name>` | Play `<name>` now. Normally they're offline; cueing yourself or an online friend works without the fake join or tab row. |
-| `/understudy cue scene <viewer> <name> [watch\|whisper\|evidence\|voice]` | A private scene of `<name>` for `<viewer>` only. Leave out the kind to pick one that fits. |
-| `/understudy cue curtain <name>` | Run the Act IV finale now |
-| `/understudy cue end` | Stop whatever is running |
-| `/understudy intensity subtle\|standard\|creator` | How soon and how often it performs |
+| `/understudy cue scene <viewer> <name> [watch\|whisper\|evidence\|voice\|flicker]` | A private scene of `<name>` for `<viewer>` only. Leave out the kind to pick one that fits. |
+| `/understudy cue lure <target> <name>` | `<name>` calls `<target>` over to one of `<name>`'s places, then an ambush |
+| `/understudy cue trap <target> <collapse\|ore\|lightsout\|sealed>` | A trap on `<target>` now |
+| `/understudy cue echo <target>` | Their footsteps follow them for a while |
+| `/understudy cue curtain <name>` | Run the finale (the hunt) now |
+| `/understudy cue end` | Stop the Stand-In, scene or hunt that's running |
+| `/understudy intensity subtle\|standard\|creator` | How soon and how often everything happens |
+| `/understudy danger off\|hurts\|lethal` | How dangerous it is (default `lethal`) |
+| `/understudy rounds <n>` | Finale wins needed for the true ending (default 3) |
+| `/understudy endless true\|false` | Never end; it comes back stronger forever |
+| `/understudy season` | Round, stage, wins/losses, rage, and time to the next finale |
+| `/understudy reset` | Start the story again from round 1 (what it learned is kept) |
 | `/understudy playbill` | Get the Playbill |
 | `/understudy enabled true\|false` | Kill switch (also stops voice recording) |
 
 ---
 
-## 8. Intensity and timing
+## 8. Intensity, danger and timing
 
-Every 30 seconds it may start something if the cooldown has passed and a random roll succeeds.
+Every 30 seconds it may start one thing if its cooldown has passed and a random roll succeeds.
 
-| Intensity | Learning needed before a Stand-In | Stand-In cooldown / chance | Scene cooldown / chance | Finale after |
-|---|---|---|---|---|
-| `subtle` | ~40 min of play, 20 chat lines | 2 h / 1.5% | 45 min / 3% | 12 performances |
-| `standard` (default) | ~20 min of play, 10 chat lines | 40 min / 4% | 15 min / 8% | 7 performances |
-| `creator` | ~2 min of play, 3 chat lines | 5 min / 25% | 2 min / 35% | 3 performances |
+| | `subtle` | `standard` (default) | `creator` |
+|---|---|---|---|
+| Learning before a Stand-In | ~40 min, 20 chat lines | ~20 min, 10 chat lines | ~2 min, 3 chat lines |
+| Rehearsal days (round 1) | 5 | 3 | 0 |
+| Days before traps (round 1) | 8 | 5 | 0 |
+| Stand-In cooldown / chance | 2 h / 1.5% | 40 min / 4% | 5 min / 25% |
+| Scene cooldown / chance | 45 min / 3% | 15 min / 8% | 2 min / 35% |
+| Trap/lure cooldown per player / chance | 45 min / 4% | 20 min / 8% | 3 min / 35% |
+| Dangerous traps per player per session | 1 | 1 | 3 |
+| Play time before anything can hurt you | 90 min | 60 min | 5 min |
+| Finale after | 12 performances | 7 performances | 3 performances |
 
-- A Stand-In appears at one of the friend's frequent spots that is loaded and 20–80 blocks from the nearest
-  player (8–160 when cued), and lasts 2–4 minutes (a finale 1–1.5 min).
-- Split Cast scenes need 2+ players online and never run during a Stand-In.
-- Catching the Understudy with the Spotlight doubles its rest. A wrong accusation shortens it.
+**Rage** (0–3) shortens every cooldown by 20% per level and makes traps more likely. Hunts get harder each round:
+more damage, more speed.
+
+**Danger:**
+
+| Setting | Traps | Finale |
+|---|---|---|
+| `off` | None (creepy only, like v0.4) | A bow and the Curtain |
+| `hurts` | Hurt, but never below one heart | The hunt; being caught = recast, never death |
+| `lethal` (default) | Can kill from round 2 or when angry | The hunt can kill (then you're recast) |
+
+`lethal` acts as `hurts` when the server has PvP off, and everything is `off` on Peaceful.
+
 - Use `creator` for filming and testing, and `subtle` for a long series where it should feel rare.
+- For YouTube, each round works as one "season": slow creepy episodes, then a finale episode. The 3rd win is
+  the series finale.
 
 ---
 
@@ -286,30 +400,44 @@ Every 30 seconds it may start something if the cooldown has passed and a random 
 - shortcuts like `wru`, `brb`, `ok da`, and emojis.
 
 Replies mostly reuse the player's own short lines ("ok", "wait", "brb"), so they sound natural. Languages
-without spaces (Chinese, Japanese) replay whole lines.
+without spaces (Chinese, Japanese) replay whole lines. Lures use lines that **worked** before, so they sound
+exactly like that friend calling you.
+
+**Discord.** You can't stop friends from checking on Discord, so it plays around it:
+- it strikes when you're alone;
+- the flicker happens to the *real* friend, so a Discord alibi doesn't help;
+- in the hunt it copies the friend it's dressed as, live;
+- when someone is recast, Discord *confirms* "Sam" in chat isn't Sam.
+
+For the scariest games, use Simple Voice Chat's proximity voice instead of Discord.
 
 ---
 
 ## 10. Privacy and your data
 
-- **Nothing is recorded until a player consents.** Voice is a separate opt-in.
+- **Nothing is learned until a player consents.** Voice is a separate opt-in.
 - **Only public chat** is learned. `/msg`, `/tell` and commands are never read.
 - **Everything is saved on your server**, in the world folder:
-  - `<world>/data/understudy.dat`: chat lines, places, palette, the Playbill and settings
+  - `<world>/data/understudy.dat`: chat lines, "come here" lines, places, palette, play time, the story
+    (round, rage), the Playbill and settings
   - `<world>/understudy/voice/<player-uuid>.clips`: voice clips
 - **Nothing is sent anywhere else.** The data only lives on whatever computer runs the server (your PC, or Aternos if you host there), just like your builds and chests. There's no AI, no voice cloning and no website, cloud or external service.
 - **Fake chat lines are never signed as the real player**, so they can't be reported to Mojang as that
   player's words.
-- `/understudy forget me` and `consent none` delete your data, stop any scene of you, and replace your name in
-  the Playbill with "someone" (your quoted words are removed too).
-- **Everything the mod fakes:**
+- `/understudy forget me` and `consent none` delete your data (including "come here" lines), stop any scene of
+  you, and replace your name in the Playbill with "someone" (your quoted words are removed too).
+- **Everything the mod fakes or changes:**
   - join and leave messages;
   - tab-list entries;
   - chat lines in a player's name;
   - a player-shaped body with their skin;
   - replayed voice clips;
-  - blocks visible to one player only;
-  - a few real blocks placed at a player's build site.
+  - blocks and lights changed on one player's screen only;
+  - a few real blocks placed at a player's build site;
+  - natural blocks broken or placed by traps (never near builds or spawn);
+  - items moved (never deleted) between two players' chests;
+  - doors opened at night;
+  - during the hunt: time set to night, and recast players' chat hidden until it ends.
 - **Known tells:** `/list` and the server player count show the real number of players, and recombined chat
   doesn't always make sense.
 
@@ -319,16 +447,21 @@ without spaces (Chinese, Japanese) replay whole lines.
 
 | Problem | Fix |
 |---|---|
-| **"Failed to synchronize registry data" / mismatched mods** when joining | Everyone needs the **same** Minecraft version (1.21.1), Fabric, and the same Understudy / Fabric API / Voice Chat versions as the server. |
+| **"Failed to synchronize registry data" / mismatched mods** when joining | Everyone needs the **same** Minecraft version (1.21.1), Fabric, and the same Understudy / Fabric API / Voice Chat versions as the server. Delete old Understudy jars. |
 | **The copy has a default Steve or Alex skin** | The server is in offline mode (`online-mode=false`). Real skins need `online-mode=true` and real accounts. |
 | **"The Understudy hasn't learned where X walks yet"** | X must walk around (on the ground, not flying or riding) while in the cast. On `creator`, about 2 minutes is enough. |
 | **"No spot X often visits is loaded and out of sight right now"** | Move 10+ blocks away from X's usual area, but stay within about 160 blocks so the chunks are loaded. |
 | **"No hidden spot 14-32 blocks from …"** (Watch) | Move to open ground; the scene needs a standable spot 14–32 blocks away. |
 | **Whisper says "not enough lines"** | That player must allow chat (`consent all`) and type at least 3 (creator) or 10 (standard) public messages. |
-| **Evidence says "no building palette yet"** | That player must place some blocks while in the cast. |
+| **Trap says "no natural floor…" / "no hollow floor…"** | Stand on natural stone or dirt (not anything built) with a cave 5–14 blocks below, at least 20 blocks from any build site. |
+| **Sealed says "no narrow tunnel behind…"** | Walk at least 10 blocks along a narrow tunnel (not a big cave room) first, then cue it within 20 seconds. |
+| **Lure says "no place … 30-120 blocks"** | The friend being imitated must have walked around in this dimension; cued lures accept 12–120 blocks. |
+| **The finale just bowed instead of hunting** | Danger is `off`, the server is on Peaceful, or everyone nearby was in creative/spectator. Be in survival. |
+| **Nothing scary happens on its own** | Check `/understudy season`: in round 1 it rehearses for a few in-game days first (0 on `creator`). Traps also need the player to be alone and to have played long enough. |
+| **Stuck in spectator after a hunt** | Rejoin; recast players are restored on join. Or use `/gamemode survival`. |
 | **No voice at all** | Everyone needs Simple Voice Chat. On Aternos set `port = -1`. On your own PC, allow Java through the firewall. Run `/understudy status` to check the clip count. |
 | **"Unknown or incomplete command"** | Stage-manager commands need operator: `op YourName` in the server window. |
-| **The mod seems to do nothing** | Check `/understudy enabled true` and `/understudy intensity creator`, and that someone clicked [Join the cast]. |
+| **The mod seems to do nothing** | Check `/understudy enabled true`, `/understudy intensity creator`, `/understudy season` (not "closing night"), and that someone clicked [Join the cast]. |
 | **Something else broke** | Send `server/logs/latest.log` and your game's `logs/latest.log`, plus what you did and saw. |
 
 ---
@@ -337,7 +470,7 @@ without spaces (Chinese, Japanese) replay whole lines.
 
 **Build** (needs JDK 21):
 ```bash
-./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.1.0+1.21.1.jar
+./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.5.0+1.21.1.jar
 ./gradlew test           # tests only
 ./gradlew runServer      # dev server in ./run (set online-mode=false in run/server.properties to test offline)
 ./gradlew runClient --args="--username Sam"   # dev client; open a second one as another name
@@ -352,16 +485,23 @@ against Voice Chat API 2.5.0, which newer versions stay compatible with.
 | Path | What's there |
 |---|---|
 | `src/main/java/dev/understudy/UnderstudyMod.java` | Entry point: registration and event wiring |
-| `director/Director.java` | Learning, the Stand-In (Act II), the reveal and Curtain (Act IV), the Spotlight |
-| `director/SplitCast.java` | Act III private scenes |
+| `director/Director.java` | Learning, the Stand-In, stages, haunts, the finale and rounds, damage rules, the Spotlight |
+| `director/SplitCast.java` | Act III private scenes, including the flicker |
+| `director/Traps.java` | Collapse, fake ore, lights out, sealed in; fairness rules and fall protection |
+| `director/Lure.java` | Learned-call lures, the beckoning figure, the ambush runner |
+| `director/Hunt.java` | The finale hunt: disguises with live mimicry, Spotlight hits, recasting |
+| `director/CallLearner.java` | Learns "come here" lines by watching who walks over |
+| `director/Ambience.java` | The footstep echo |
+| `director/Mischief.java` | Chest framing and doors during Stand-Ins |
+| `director/Stagecraft.java` | Shared rules (natural blocks, base zones, alone) and private sounds |
 | `director/ChatStyle.java` | Per-player word-chain chat style (no AI) |
 | `director/FakePresence.java` | Fake join/leave messages and tab-list rows |
-| `entity/UnderstudyEntity.java` | The body: per-player visibility, true form |
-| `data/` | Save data (`CastMember`, `UnderstudyData`, Playbill) |
+| `entity/UnderstudyEntity.java` | The body: per-player visibility, true form, costumes |
+| `data/` | Save data (`CastMember`, `UnderstudyData`, `Season`, `Danger`, `Intensity`, Playbill) |
 | `voice/` | Voice clip store and the optional Simple Voice Chat plugin (`voice/svc`) |
 | `mixin/` | Tab-list packet accessor; learning from real block placements |
 | `src/client/java/…` | Renderer (real skin or true form) and fake chat display |
-| `src/test/java/…` | JUnit tests: chat style, voice store, save data, forget/anonymise |
+| `src/test/java/…` | JUnit tests: chat style, voice store, save data, seasons, call learning, chest framing |
 
 **Release checklist:**
 1. `./gradlew build` passes, including the tests.
@@ -376,6 +516,7 @@ against Voice Chat API 2.5.0, which newer versions stay compatible with.
 
 - [ ] Real-client test pass and screenshots
 - [ ] Publish on Modrinth, then get it accepted on Aternos
+- [ ] Tuning from real play sessions (how often, how hard)
 - [ ] Singleplayer "cast of one" mode (continuing your builds while you're away)
 - [ ] NeoForge build
 - [ ] Newer Minecraft versions (26.x)

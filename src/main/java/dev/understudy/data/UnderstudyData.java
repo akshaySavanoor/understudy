@@ -10,6 +10,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +20,7 @@ import java.util.UUID;
 /** Per-world state, saved as data/understudy.dat inside the world folder. */
 public class UnderstudyData extends SavedData {
     private static final int MAX_PLAYBILL = 100;
+    private static final int MAX_USED_LURES = 500;
     private static final Factory<UnderstudyData> FACTORY =
             new Factory<>(UnderstudyData::new, UnderstudyData::load, null);
 
@@ -33,6 +35,44 @@ public class UnderstudyData extends SavedData {
     public int curtains;
     /** Cast members who were offline at a Curtain and still need their copy of the Playbill. */
     public final Set<UUID> pendingPlaybill = new HashSet<>();
+    public Danger danger = Danger.LETHAL;
+    /** Finale wins needed for the true ending. */
+    public int rounds = 3;
+    /** Never reach the true ending: it comes back stronger forever. */
+    public boolean endless;
+    public Season season = new Season();
+    /** "target uuid:line" pairs already used as lures, so the same bait is never used twice on the same person. */
+    public final Set<String> usedLures = new LinkedHashSet<>();
+    /** Players the Understudy replaced in a finale hunt, and how to give them back afterwards. */
+    public final Map<UUID, Recast> recast = new HashMap<>();
+
+    /** Where a recast player goes back to, and in which game mode, once the hunt is over. */
+    public record Recast(String gameMode, String dimension, double x, double y, double z) {
+        CompoundTag save(UUID id) {
+            CompoundTag t = new CompoundTag();
+            t.putUUID("id", id);
+            t.putString("mode", gameMode);
+            t.putString("dim", dimension);
+            t.putDouble("x", x);
+            t.putDouble("y", y);
+            t.putDouble("z", z);
+            return t;
+        }
+
+        static Recast load(CompoundTag t) {
+            return new Recast(t.getString("mode"), t.getString("dim"), t.getDouble("x"), t.getDouble("y"), t.getDouble("z"));
+        }
+    }
+
+    public boolean lureUsed(UUID target, String line) {
+        return usedLures.contains(target + ":" + line);
+    }
+
+    public void markLureUsed(UUID target, String line) {
+        usedLures.add(target + ":" + line);
+        while (usedLures.size() > MAX_USED_LURES) usedLures.remove(usedLures.iterator().next());
+        setDirty();
+    }
 
     public static UnderstudyData get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, "understudy");
@@ -66,6 +106,7 @@ public class UnderstudyData extends SavedData {
      */
     public void anonymise(CastMember member) {
         pendingPlaybill.remove(member.id);
+        usedLures.removeIf(k -> k.startsWith(member.id + ":"));
         String name = member.name;
         for (int i = 0; i < playbill.size(); i++) {
             PlaybillEntry e = playbill.get(i);
@@ -97,6 +138,16 @@ public class UnderstudyData extends SavedData {
         ListTag pending = new ListTag();
         for (UUID id : pendingPlaybill) pending.add(net.minecraft.nbt.NbtUtils.createUUID(id));
         tag.put("pendingPlaybill", pending);
+        tag.putString("danger", danger.id());
+        tag.putInt("rounds", rounds);
+        tag.putBoolean("endless", endless);
+        tag.put("season", season.save());
+        ListTag lures = new ListTag();
+        for (String k : usedLures) lures.add(net.minecraft.nbt.StringTag.valueOf(k));
+        tag.put("usedLures", lures);
+        ListTag recastTags = new ListTag();
+        recast.forEach((id, r) -> recastTags.add(r.save(id)));
+        tag.put("recast", recastTags);
         return tag;
     }
 
@@ -118,6 +169,19 @@ public class UnderstudyData extends SavedData {
         data.performancesSinceCurtain = tag.getInt("sinceCurtain");
         data.curtains = tag.getInt("curtains");
         for (Tag t : tag.getList("pendingPlaybill", Tag.TAG_INT_ARRAY)) data.pendingPlaybill.add(net.minecraft.nbt.NbtUtils.loadUUID(t));
+        try {
+            data.danger = tag.contains("danger") ? Danger.parse(tag.getString("danger")) : Danger.LETHAL;
+        } catch (IllegalArgumentException ignored) {
+            data.danger = Danger.LETHAL;
+        }
+        data.rounds = tag.contains("rounds") ? Math.max(1, tag.getInt("rounds")) : 3;
+        data.endless = tag.getBoolean("endless");
+        data.season = Season.load(tag.getCompound("season"));
+        for (Tag t : tag.getList("usedLures", Tag.TAG_STRING)) data.usedLures.add(t.getAsString());
+        for (Tag t : tag.getList("recast", Tag.TAG_COMPOUND)) {
+            CompoundTag ct = (CompoundTag) t;
+            data.recast.put(ct.getUUID("id"), Recast.load(ct));
+        }
         return data;
     }
 }
