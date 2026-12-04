@@ -49,10 +49,6 @@ public class UnderstudyData extends SavedData {
     public final Map<UUID, Recast> recast = new HashMap<>();
     /** Send Xaero's minimap fair-play code on join (no entity radar, no cave mode), so the radar can't spot it. */
     public boolean fairPlay = true;
-    /** Players who silently opted out of cue cards. */
-    public final Set<UUID> cuesOff = new HashSet<>();
-    /** Cue cards per player: [performed, blown]. */
-    public final Map<UUID, int[]> cueStats = new HashMap<>();
     /** Who the Understudy has announced it will play next ("Tonight it plays: Sam"), or null. */
     @org.jetbrains.annotations.Nullable public UUID nextRole;
     /** The last night number that got its title card. */
@@ -165,12 +161,6 @@ public class UnderstudyData extends SavedData {
         recast.forEach((id, r) -> recastTags.add(r.save(id)));
         tag.put("recast", recastTags);
         tag.putBoolean("fairPlay", fairPlay);
-        ListTag off = new ListTag();
-        for (UUID id : cuesOff) off.add(net.minecraft.nbt.NbtUtils.createUUID(id));
-        tag.put("cuesOff", off);
-        CompoundTag stats = new CompoundTag();
-        cueStats.forEach((id, v) -> stats.putIntArray(id.toString(), v));
-        tag.put("cueStats", stats);
         if (nextRole != null) tag.putUUID("nextRole", nextRole);
         tag.putLong("lastTitledNight", lastTitledNight);
         return tag;
@@ -209,12 +199,6 @@ public class UnderstudyData extends SavedData {
             data.recast.put(ct.getUUID("id"), Recast.load(ct));
         }
         data.fairPlay = !tag.contains("fairPlay") || tag.getBoolean("fairPlay");
-        for (Tag t : tag.getList("cuesOff", Tag.TAG_INT_ARRAY)) data.cuesOff.add(net.minecraft.nbt.NbtUtils.loadUUID(t));
-        CompoundTag stats = tag.getCompound("cueStats");
-        for (String k : stats.getAllKeys()) {
-            int[] v = stats.getIntArray(k);
-            if (v.length == 2) data.cueStats.put(UUID.fromString(k), v);
-        }
         if (tag.hasUUID("nextRole")) data.nextRole = tag.getUUID("nextRole");
         data.lastTitledNight = tag.contains("lastTitledNight") ? tag.getLong("lastTitledNight") : Long.MIN_VALUE;
         return data;

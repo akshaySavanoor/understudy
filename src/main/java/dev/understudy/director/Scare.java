@@ -24,16 +24,12 @@ enum Scare {
     CHEST(Tier.BUILD, Season.Stage.PERFORMING, false),
     TORCH(Tier.BUILD, Season.Stage.PERFORMING, false),
     WHISPER(Tier.BUILD, Season.Stage.PERFORMING, false),
-    EVIDENCE(Tier.BUILD, Season.Stage.PERFORMING, false),
     LEFT_GAME(Tier.BUILD, Season.Stage.PERFORMING, false),
     NOTES(Tier.BUILD, Season.Stage.PERFORMING, false),
     ECHO(Tier.BUILD, Season.Stage.DANGEROUS, false),
     HISS(Tier.BUILD, Season.Stage.DANGEROUS, false),
-    TOUCH(Tier.BUILD, Season.Stage.DANGEROUS, false),
     FAKE_DEATH(Tier.BUILD, Season.Stage.DANGEROUS, false),
-    FUMBLE(Tier.BUILD, Season.Stage.DANGEROUS, true),
     ADVANCEMENT(Tier.BUILD, Season.Stage.PERFORMING, false),
-    COMPASS(Tier.BUILD, Season.Stage.PERFORMING, false),
     FORGERY(Tier.BUILD, Season.Stage.PERFORMING, false),
     // ---- peak: fear
     WATCH(Tier.PEAK, Season.Stage.PERFORMING, false),
@@ -83,18 +79,14 @@ enum Scare {
             case CHEST -> s.atBase && s.chest ? (s.alone ? 3 : 1) : 0;
             case TORCH -> s.torches ? 2 : 0;
             case WHISPER -> s.friendWithLines ? 3 : 0;
-            case EVIDENCE -> s.friendWithPalette ? 2 : 0;
             case LEFT_GAME -> s.friendOnline ? 2 : 0;
             case NOTES -> s.isCast && s.notesDue ? 2 : 0;
             case ECHO -> s.underground && s.alone ? 3 : 0;
             case HISS -> s.alone && !s.hostileNear && !s.lowHealth ? 1 : 0;
-            case TOUCH -> s.alone && !s.hostileNear ? 2 : 0;
             case FAKE_DEATH -> s.friendOnlineFar ? 1 : 0;
-            case FUMBLE -> s.alone && s.onGround && !s.inWater && !s.hostileNear && !s.lowHealth ? 1 : 0;
             case WATCH -> s.friendFar ? 3 : 0;
             case SPLIT -> s.companionCast ? 5 : 0;
             case ADVANCEMENT -> s.friendOnline ? 2 : 0;
-            case COMPASS -> s.friendWithLines && !s.atBase ? 1 : 0;
             case FORGERY -> s.friendWithLines ? 2 : 0;
             case FLICKER -> s.friendVisible ? 5 : 0;
             case MIRROR -> s.isCast && s.mirrorLeft ? 2 : 0;

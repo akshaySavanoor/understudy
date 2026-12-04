@@ -7,11 +7,9 @@ import dev.understudy.entity.UnderstudyEntity;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.GlobalPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.server.network.Filterable;
@@ -25,21 +23,18 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.LodestoneTracker;
 import net.minecraft.world.item.component.WrittenBookContent;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StandingSignBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignText;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -77,13 +72,9 @@ final class Contradictions {
         }
     }
 
-    /** A compass that points somewhere; when its holder gets there, a forged sign is waiting. */
-    private record Errand(UUID viewerId, UUID memberId, String dimension, int x, int z) {}
-
     private final Director director;
     private final RandomSource random = RandomSource.create();
     private final List<Figure> figures = new ArrayList<>();
-    private final List<Errand> errands = new ArrayList<>();
 
     Contradictions(Director director) {
         this.director = director;
@@ -179,30 +170,6 @@ final class Contradictions {
                 FakePresence.playerName(friend.getUUID(), friend.getGameProfile().getName()), shown));
         note(viewer, friend.getGameProfile().getName(), "read that " + friend.getGameProfile().getName() + " made the advancement "
                 + title.getString() + ". They hadn't");
-        return null;
-    }
-
-    // ---------------------------------------------------------------- COMPASS
-
-    /** A compass named after a friend slips into their inventory. It points somewhere nobody goes. */
-    @Nullable
-    String compass(ServerPlayer viewer) {
-        CastMember member = friendWithLines(viewer, 3);
-        if (member == null) return "No other cast member with learned lines.";
-        if (viewer.getInventory().getFreeSlot() < 0) return viewer.getGameProfile().getName() + "'s inventory is full.";
-        ServerLevel level = (ServerLevel) viewer.level();
-        double angle = random.nextDouble() * Math.PI * 2;
-        int dist = 50 + random.nextInt(50);
-        int x = viewer.getBlockX() + (int) (Math.cos(angle) * dist);
-        int z = viewer.getBlockZ() + (int) (Math.sin(angle) * dist);
-        ItemStack compass = new ItemStack(Items.COMPASS);
-        compass.set(DataComponents.LODESTONE_TRACKER, new LodestoneTracker(
-                Optional.of(GlobalPos.of(level.dimension(), new BlockPos(x, viewer.getBlockY(), z))), false));
-        compass.set(DataComponents.CUSTOM_NAME, Component.literal(member.name).withStyle(Style.EMPTY.withItalic(false)));
-        viewer.getInventory().add(compass);
-        errands.add(new Errand(viewer.getUUID(), member.id, level.dimension().location().toString(), x, z));
-        Stagecraft.soundFor(viewer, SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, viewer.position(), 0.2F, 1.4F);
-        note(viewer, member.name, "found a compass named \"" + member.name + "\" in their pocket, pointing " + dist + " blocks away");
         return null;
     }
 
@@ -364,30 +331,6 @@ final class Contradictions {
             if (over) {
                 if (!f.body.isRemoved()) f.body.discard();
                 it.remove();
-            }
-        }
-        if (now % 20 == 0) tickErrands();
-    }
-
-    private void tickErrands() {
-        for (Iterator<Errand> it = errands.iterator(); it.hasNext(); ) {
-            Errand e = it.next();
-            ServerPlayer v = director.server().getPlayerList().getPlayer(e.viewerId());
-            CastMember member = director.data().cast.get(e.memberId());
-            if (member == null) {
-                it.remove();
-                continue;
-            }
-            if (v == null || !v.level().dimension().location().toString().equals(e.dimension())) continue;
-            double dx = v.getX() - e.x(), dz = v.getZ() - e.z();
-            if (dx * dx + dz * dz > 24 * 24) continue;
-            ServerLevel level = (ServerLevel) v.level();
-            if (!level.isLoaded(new BlockPos(e.x(), v.getBlockY(), e.z()))) continue;
-            it.remove();
-            BlockPos ground = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, new BlockPos(e.x(), 0, e.z()));
-            BlockPos at = Director.standable(level, ground) ? ground : spotNear(level, ground, 4);
-            if (at != null && sign(level, at, member, v.position())) {
-                note(v, member.name, "followed " + member.name + "'s compass and found a sign waiting");
             }
         }
     }

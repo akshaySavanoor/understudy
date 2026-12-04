@@ -95,7 +95,6 @@ public class Director {
     private final Apparitions apparitions = new Apparitions(this);
     private final Insomnia insomnia = new Insomnia(this);
     private final Tension tension = new Tension(this);
-    private final Cues cues = new Cues(this);
     private final Programme programme = new Programme(this);
     @Nullable private Lure lure;
     private final Map<UUID, ArrayDeque<TrailPoint>> trails = new HashMap<>();
@@ -131,17 +130,6 @@ public class Director {
         return server;
     }
 
-    Tension tension() {
-        return tension;
-    }
-
-    public Cues cues() {
-        return cues;
-    }
-
-    Programme programme() {
-        return programme;
-    }
 
     Contradictions contradictions() {
         return contradictions;
@@ -256,7 +244,6 @@ public class Director {
         ambience.tick();
         apparitions.tick();
         insomnia.tick();
-        cues.tick();
         if (lure != null && !lure.tick()) lure = null;
         if (show != null) {
             tickShow(show);
@@ -354,7 +341,6 @@ public class Director {
         apparitions.onPlayerLeft(id);
         insomnia.onPlayerLeft(id);
         tension.onPlayerLeft(id);
-        cues.onPlayerLeft(id);
         trails.remove(id);
         if (lure != null && lure.targetId.equals(id)) {
             lure.finish("they left");
@@ -409,7 +395,6 @@ public class Director {
         // Every player's base is protected, whether they joined the cast or not.
         data.bases.add(player.level().dimension().location().toString(), pos, Stagecraft.isImportant(block));
         data.setDirty();
-        if (data.enabled) cues.onPlaced(player, block, pos);
         CastMember member = data.cast.get(player.getUUID());
         if (!data.enabled || member == null || !member.isCast()) return;
         member.addPlacement(BuiltInRegistries.BLOCK.getKey(block).toString(),
@@ -969,8 +954,6 @@ public class Director {
     /** Wrong accusation: the real friend glows, the accuser hears applause, and the Understudy comes back sooner. */
     public void onSpotlightWrong(ServerPlayer accuser, ServerPlayer accused) {
         if (!data.enabled) return;
-        // Mid-cue: they really were up to something. No applause for the Understudy.
-        if (cues.caught(accuser, accused)) return;
         if (huntActive()) show.hunt.onWrongSpotlight();
         accused.addEffect(new MobEffectInstance(MobEffects.GLOWING, 200, 0, false, false));
         accuser.sendSystemMessage(Component.literal("Somewhere, someone is clapping.")
@@ -1077,10 +1060,9 @@ public class Director {
         return java.util.Arrays.stream(Insomnia.Kind.values()).map(Insomnia.Kind::id).toList();
     }
 
-    /** Stage manager's "cue end": private scenes and running cues stop too. */
+    /** Stage manager's "cue end": private scenes stop too. */
     public void cutScenes() {
         contradictions.end();
-        cues.cancelAll();
     }
 
     /** Stage-manager cue: the comedy beat (a bow, or a dance behind their back). */
@@ -1120,13 +1102,7 @@ public class Director {
     }
 
     /** A player hit or clicked a block: per-viewer fake blocks dissolve when touched. */
-    /** One player hit another (PvP on or off): a cue might be watching for it. */
-    public void onPlayerHit(ServerPlayer attacker, ServerPlayer victim) {
-        if (data.enabled) cues.onHit(attacker, victim);
-    }
-
     public void onTouchBlock(ServerPlayer player, BlockPos pos) {
-        splitCast.onTouchBlock(player, pos);
         traps.onTouchBlock(player, pos);
     }
 

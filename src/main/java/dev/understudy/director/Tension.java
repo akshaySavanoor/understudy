@@ -36,8 +36,6 @@ final class Tension {
     private final Set<UUID> jumpscared = new HashSet<>();
     private final Set<UUID> mirrored = new HashSet<>();
     private long nextAnyScare;
-    /** Players who earned the Understudy's favour: their next big scare is skipped (until the tick stored). */
-    private final Map<UUID, Long> favour = new HashMap<>();
 
     Tension(Director director) {
         this.director = director;
@@ -71,11 +69,6 @@ final class Tension {
             if (stage == Season.Stage.REHEARSAL || now < nextAnyScare || director.involved(p.getUUID())) continue;
             Dread.Want want = d.want(now, s, pacing);
             if (want == Dread.Want.NOTHING) continue;
-            if (want == Dread.Want.PEAK && favour.getOrDefault(p.getUUID(), 0L) > now) {
-                favour.remove(p.getUUID());
-                d.rest(now);
-                continue;
-            }
             fill(p, s, stage);
             Scare.Tier tier = want == Dread.Want.BUILD ? Scare.Tier.BUILD : Scare.Tier.PEAK;
             Scare done = null;
@@ -86,7 +79,7 @@ final class Tension {
                 }
             }
             d.done(want, done, now, pacing, random);
-            if (want == Dread.Want.PEAK && done != null && random.nextFloat() < 0.35F) {
+            if (want == Dread.Want.PEAK && done != null && random.nextFloat() < 0.10F) {
                 // The laugh after the scream: something absurd in the quiet that follows.
                 UUID id = p.getUUID();
                 director.schedule(400 + random.nextInt(300), () -> director.contradictions().comedy(id));
@@ -141,7 +134,6 @@ final class Tension {
             ServerPlayer real = director.server().getPlayerList().getPlayer(m.id);
             boolean far = real == null || real.level() != level || real.distanceTo(p) > 96;
             if (m.chatConsent && m.lines.size() >= data.intensity.minLines) s.friendWithLines = true;
-            if (!m.palette.isEmpty() && Director.topSafeBlock(m, level) != null) s.friendWithPalette = true;
             if (far) s.friendFar = true;
             if (real != null && !real.isSpectator()) {
                 s.friendOnline = true;
@@ -188,14 +180,10 @@ final class Tension {
             case CHEST -> n.chest(p);
             case TORCH -> n.torch(p);
             case HISS -> n.hiss(p);
-            case TOUCH -> n.touch(p);
-            case FUMBLE -> n.fumble(p);
             case WHISPER -> scene(p, SplitCast.Kind.WHISPER, forced);
-            case EVIDENCE -> scene(p, SplitCast.Kind.EVIDENCE, forced);
             case WATCH -> scene(p, SplitCast.Kind.WATCH, forced);
             case SPLIT -> director.contradictions().split(p);
             case ADVANCEMENT -> director.contradictions().falseAdvancement(p);
-            case COMPASS -> director.contradictions().compass(p);
             case FORGERY -> director.contradictions().forgery(p);
             case FLICKER -> scene(p, SplitCast.Kind.FLICKER, forced);
             case MIRROR -> me == null || !me.isCast() ? p.getGameProfile().getName() + " isn't in the cast, so it has no face of theirs to wear."
@@ -266,33 +254,6 @@ final class Tension {
     void applause() {
         Dread.Pacing p = pacing();
         for (Dread d : dread.values()) d.applause(director.ticks(), p);
-    }
-
-    /** A cue card's reward: the next big scare passes them by (for up to a day). */
-    void grantFavour(UUID id) {
-        favour.put(id, director.ticks() + 24000L);
-    }
-
-    /** "Director's choice": the Understudy goes after this player next. */
-    void huntNext(UUID id) {
-        Dread d = dreadOf(id);
-        d.level = 100;
-        if (d.phase == Dread.Phase.QUIET || d.phase == Dread.Phase.RELAX) {
-            d.phase = Dread.Phase.BUILD;
-            d.phaseStart = director.ticks();
-            d.builds = Dread.MAX_BUILDS;
-            d.nextScare = director.ticks();
-        }
-        favour.remove(id);
-    }
-
-    /** A blown cue: the Understudy takes the part. They're its next target, sooner. */
-    void punish(UUID id) {
-        Dread d = dreadOf(id);
-        d.level = Math.min(100, d.level + 30);
-        if (d.phase == Dread.Phase.QUIET) d.phaseStart -= pacing().quietTicks() / 2;
-        if (d.phase == Dread.Phase.RELAX) d.phaseStart -= pacing().relaxTicks() / 2;
-        favour.remove(id);
     }
 
     /** {@code id} caught it: they've earned a rest. */

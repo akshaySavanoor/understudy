@@ -19,18 +19,11 @@ import dev.understudy.director.Traps;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.Filterable;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.WrittenBookContent;
 
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 
@@ -52,14 +45,6 @@ public final class UnderstudyCommands {
                         .then(literal("habits").executes(c -> consent(c, false, true)))
                         .then(literal("none").executes(c -> consent(c, false, false))))
                 .then(literal("forget").then(literal("me").executes(UnderstudyCommands::forget)))
-                .then(literal("cues")
-                        .then(literal("on").executes(c -> cues(c, true)))
-                        .then(literal("off").executes(c -> cues(c, false))))
-                .then(literal("card").executes(c -> result(c, director(c).cues().reread(c.getSource().getPlayerOrException()), "The card is open."))
-                        .then(literal("choose").then(argument("name", StringArgumentType.word())
-                                .executes(c -> result(c, director(c).cues().choose(c.getSource().getPlayerOrException(),
-                                        StringArgumentType.getString(c, "name")), "So be it. It goes after "
-                                        + StringArgumentType.getString(c, "name") + " next.")))))
                 .then(literal("status").executes(UnderstudyCommands::status))
                 .then(literal("cue").requires(s -> s.hasPermission(2))
                         .then(literal("standin").then(argument("cast", StringArgumentType.word())
@@ -106,14 +91,6 @@ public final class UnderstudyCommands {
                                         }))))
                         .then(literal("comedy").then(argument("target", EntityArgument.player())
                                 .executes(c -> result(c, director(c).cueComedy(EntityArgument.getPlayer(c, "target")), "Encore."))))
-                        .then(literal("dare").then(argument("target", EntityArgument.player())
-                                .executes(c -> result(c, director(c).cues().dare(EntityArgument.getPlayer(c, "target"), null),
-                                        "Cue written for " + EntityArgument.getPlayer(c, "target").getGameProfile().getName() + "."))
-                                .then(argument("kind", StringArgumentType.word())
-                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(dev.understudy.director.Cues.kindIds(), b))
-                                        .executes(c -> result(c, director(c).cues().dare(EntityArgument.getPlayer(c, "target"),
-                                                StringArgumentType.getString(c, "kind")), "Cue written for "
-                                                + EntityArgument.getPlayer(c, "target").getGameProfile().getName() + ".")))))
                         .then(literal("echo").then(argument("target", EntityArgument.player())
                                 .executes(c -> result(c, director(c).cueEcho(EntityArgument.getPlayer(c, "target")),
                                         "Their footsteps will follow them for a while."))))
@@ -208,12 +185,6 @@ public final class UnderstudyCommands {
         return 1;
     }
 
-    private static int cues(CommandContext<CommandSourceStack> c, boolean on) throws CommandSyntaxException {
-        director(c).cues().setOptOut(c.getSource().getPlayerOrException().getUUID(), !on);
-        c.getSource().sendSuccess(() -> Component.literal(on ? "You may get cues." : "You won't get cues. Nobody else is told."), false);
-        return 1;
-    }
-
     private static int forget(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         ServerPlayer player = c.getSource().getPlayerOrException();
         director(c).forget(player);
@@ -267,7 +238,7 @@ public final class UnderstudyCommands {
             try {
                 kind = SplitCast.Kind.valueOf(kindId.toUpperCase(java.util.Locale.ROOT));
             } catch (IllegalArgumentException e) {
-                c.getSource().sendFailure(Component.literal("Use watch, whisper, evidence, flicker or mirror."));
+                c.getSource().sendFailure(Component.literal("Use watch, whisper, flicker or mirror."));
                 return 0;
             }
         }

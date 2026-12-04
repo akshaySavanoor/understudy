@@ -10,7 +10,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
-import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,7 +17,6 @@ import net.minecraft.server.network.Filterable;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.WrittenBookContent;
@@ -81,15 +79,7 @@ final class Nightmares {
         return null;
     }
 
-    /** They flinch as if hit. Nothing is there, and they didn't lose any health. */
-    @Nullable
-    String touch(ServerPlayer p) {
-        p.connection.send(new ClientboundHurtAnimationPacket(p.getId(), 180F));
-        Stagecraft.soundFor(p, SoundEvents.PLAYER_HURT, SoundSource.PLAYERS, p.position(), 0.8F, 1.0F);
-        return null;
-    }
-
-    /** Three slow knocks on the door of the base, from outside. Sometimes the door then swings open, on their screen only. */
+    /** Three slow knocks on the door of the base, from outside. Nobody is there. */
     @Nullable
     String knock(ServerPlayer p) {
         ServerLevel level = (ServerLevel) p.level();
@@ -105,26 +95,7 @@ final class Nightmares {
             });
         }
         Stagecraft.stopMusic(p);
-        boolean opens = random.nextFloat() < 0.4F;
-        if (opens) {
-            BlockState lower = level.getBlockState(door);
-            director.schedule(70, () -> {
-                ServerPlayer v = director.server().getPlayerList().getPlayer(id);
-                if (v == null || v.level() != level || !level.isLoaded(door)
-                        || !(level.getBlockState(door).getBlock() instanceof DoorBlock)) return;
-                v.connection.send(new ClientboundBlockUpdatePacket(door, lower.setValue(DoorBlock.OPEN, true)));
-                v.connection.send(new ClientboundBlockUpdatePacket(door.above(),
-                        level.getBlockState(door.above()).setValue(DoorBlock.OPEN, true)));
-                Stagecraft.soundFor(v, SoundEvents.WOODEN_DOOR_OPEN, SoundSource.BLOCKS, at, 1.0F, 0.8F);
-            });
-            director.schedule(70 + 100, () -> {
-                ServerPlayer v = director.server().getPlayerList().getPlayer(id);
-                if (v == null || v.level() != level) return;
-                Stagecraft.resend(v, level, door);
-                Stagecraft.resend(v, level, door.above());
-            });
-            note(p, null, "someone knocked, and the door opened (only for them)");
-        }
+        note(p, null, "heard three knocks on the door. Nobody was there");
         return null;
     }
 
@@ -239,22 +210,6 @@ final class Nightmares {
         }
         director.contradictions().deathLie(p, member, msg);
         note(p, member.name, "was told " + member.name + " died" + (byYou ? ", killed by them" : "") + ". " + member.name + " was fine");
-        return null;
-    }
-
-    /** Two items on their hotbar swap places. Did they scroll? */
-    @Nullable
-    String fumble(ServerPlayer p) {
-        Inventory inv = p.getInventory();
-        int held = inv.selected;
-        if (inv.getItem(held).isEmpty()) return "nothing in hand";
-        List<Integer> others = new ArrayList<>();
-        for (int i = 0; i < Inventory.getSelectionSize(); i++) if (i != held) others.add(i);
-        int other = others.get(random.nextInt(others.size()));
-        ItemStack a = inv.getItem(held);
-        inv.setItem(held, inv.getItem(other));
-        inv.setItem(other, a);
-        note(p, null, "their hotbar was rearranged");
         return null;
     }
 

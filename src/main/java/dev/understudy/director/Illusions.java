@@ -17,7 +17,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Every block that exists on one player's screen only (evidence, fake ore, torches that went out).
+ * Every block that exists on one player's screen only (fake ore, torches that went out).
  * <p>
  * The client can lose a fake block whenever the server sends it the real one: a break prediction being acknowledged,
  * a neighbour update, or a client mod that asks for the truth. Every outgoing block update passes through

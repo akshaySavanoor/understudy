@@ -18,7 +18,7 @@ public final class PlaybillBook {
 
     private PlaybillBook() {}
 
-    /** The awards page: who it haunted most, who it played most, the best (and worst) actor among the cast. */
+    /** The awards page: who it haunted most, and who it played most. */
     @org.jetbrains.annotations.Nullable
     static String awards(UnderstudyData data) {
         java.util.Map<String, Integer> haunted = new java.util.HashMap<>();
@@ -26,20 +26,6 @@ public final class PlaybillBook {
         for (PlaybillEntry e : data.playbill) {
             for (String w : e.witnesses()) haunted.merge(w, 1, Integer::sum);
             if (!"nobody".equals(e.castName())) played.merge(e.castName(), 1, Integer::sum);
-        }
-        String bestActor = null, worstActor = null;
-        int best = 0, worst = 0;
-        for (java.util.Map.Entry<java.util.UUID, int[]> e : data.cueStats.entrySet()) {
-            CastMember m = data.cast.get(e.getKey());
-            if (m == null) continue;
-            if (e.getValue()[0] > best) {
-                best = e.getValue()[0];
-                bestActor = m.name;
-            }
-            if (e.getValue()[1] > worst) {
-                worst = e.getValue()[1];
-                worstActor = m.name;
-            }
         }
         StringBuilder b = new StringBuilder("AWARDS\n");
         int n = 0;
@@ -51,14 +37,6 @@ public final class PlaybillBook {
         String p = top(played);
         if (p != null) {
             b.append("\nMost impersonated:\n  ").append(p).append(" (").append(played.get(p)).append(")\n");
-            n++;
-        }
-        if (bestActor != null) {
-            b.append("\nBest performance:\n  ").append(bestActor).append(" (").append(best).append(" cue").append(best == 1 ? "" : "s").append(")\n");
-            n++;
-        }
-        if (worstActor != null) {
-            b.append("\nMissed their cue:\n  ").append(worstActor).append(" (").append(worst).append(")\n");
             n++;
         }
         return n == 0 ? null : b.toString();

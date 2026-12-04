@@ -2,11 +2,9 @@ package dev.understudy.director;
 
 import dev.understudy.UnderstudyMod;
 import dev.understudy.data.CastMember;
-import dev.understudy.speech.LineRole;
 import dev.understudy.data.PlaybillEntry;
 import dev.understudy.entity.UnderstudyEntity;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -16,8 +14,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -35,7 +31,6 @@ import java.util.UUID;
  *   <li>WATCH: a private body of a friend stands at a distance looking at you, then walks off and is gone.
  *       Only runs while the real friend is far away (or in another dimension), so they can't be seen together.</li>
  *   <li>WHISPER: a chat line "from" a friend that only you receive.</li>
- *   <li>EVIDENCE: a block from a friend's palette that only exists on your screen. Touch it and it's gone.</li>
  *   <li>FLICKER: the <i>real</i> friend, standing right there, slips into the faceless form for a moment, on your
  *       screen only. They can swear on Discord it's them; you saw what you saw.</li>
  *   <li>MIRROR: you, standing in the distance, staring back at you. Then you walk away.</li>
@@ -43,7 +38,7 @@ import java.util.UUID;
  */
 public final class SplitCast {
     public enum Kind {
-        WATCH, WHISPER, EVIDENCE, FLICKER, MIRROR;
+        WATCH, WHISPER, FLICKER, MIRROR;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -52,14 +47,11 @@ public final class SplitCast {
 
     private static final double REAL_ONE_SAFE_DISTANCE = 96;
     private static final int WATCH_MAX_TICKS = 900;
-    private static final int EVIDENCE_LIFETIME_TICKS = 4800;
     private static final int FLICKER_WAIT_TICKS = 600;
     private static final int FLICKER_TICKS = 16;
 
     private final Director director;
     private final RandomSource random = RandomSource.create();
-    /** Each viewer's current evidence block (the fake itself lives in {@link Illusions}). */
-    private final Map<UUID, BlockPos> evidence = new java.util.HashMap<>();
     @Nullable private Watch watch;
     @Nullable private Flicker flicker;
 
@@ -144,22 +136,20 @@ public final class SplitCast {
         } else {
             if (realOneFarAway(member, viewer)) options.add(Kind.WATCH);
             if (canWhisper(member)) options.add(Kind.WHISPER);
-            if (Director.topSafeBlock(member, (ServerLevel) viewer.level()) != null) options.add(Kind.EVIDENCE);
             if (canFlicker(member, viewer) && random.nextBoolean()) options.add(Kind.FLICKER);
         }
         if (options.isEmpty()) return "Nothing fits right now: " + member.name + " is too close to " + viewer.getGameProfile().getName()
-                + ", has no learned chat lines and no building palette yet.";
+                + " and has no learned chat lines yet.";
 
         Kind chosen = options.get(random.nextInt(options.size()));
         String error = switch (chosen) {
             case WATCH -> startWatch(viewer, member, forced);
             case WHISPER -> whisper(viewer, member);
-            case EVIDENCE -> evidence(viewer, member);
             case FLICKER -> startFlicker(viewer, member);
             case MIRROR -> startWatch(viewer, member, true);
         };
         if (error == null && chosen == Kind.MIRROR && watch != null) watch.kind = Kind.MIRROR;
-        if (error == null && chosen != Kind.WHISPER && chosen != Kind.EVIDENCE) Stagecraft.stopMusic(viewer);
+        if (error == null && chosen != Kind.WHISPER) Stagecraft.stopMusic(viewer);
         if (error == null && chosen != Kind.WATCH && chosen != Kind.FLICKER && chosen != Kind.MIRROR) {
             director.data().lastSceneMillis = System.currentTimeMillis();
             director.data().setDirty();
@@ -196,42 +186,6 @@ public final class SplitCast {
         if (line == null) return member.name + " has no line " + viewer.getGameProfile().getName() + " hasn't seen.";
         director.sendFakeChat(viewer, member, line);
         record(member, viewer.getGameProfile().getName(), List.of(line), 0, Kind.WHISPER, "a line only they received");
-        return null;
-    }
-
-    // ---------------------------------------------------------------- EVIDENCE
-
-    @Nullable
-    private String evidence(ServerPlayer viewer, CastMember member) {
-        ServerLevel level = (ServerLevel) viewer.level();
-        Block block = Director.topSafeBlock(member, level);
-        if (block == null) return member.name + " has no building palette yet.";
-        BlockPos spot = null;
-        for (int attempt = 0; attempt < 40 && spot == null; attempt++) {
-            BlockPos candidate = around(viewer.blockPosition(), 6, 14);
-            for (int dy = 4; dy >= -4; dy--) {
-                BlockPos p = candidate.above(dy);
-                if (Director.standable(level, p) && othersFarFrom(level, p, viewer, 12)) {
-                    spot = p;
-                    break;
-                }
-            }
-        }
-        if (spot == null) return "No free spot near " + viewer.getGameProfile().getName() + ".";
-
-        BlockState state = block.defaultBlockState();
-        BlockPos placed = spot.immutable();
-        UUID viewerId = viewer.getUUID();
-        director.illusions().show(viewer, placed, state);
-        evidence.put(viewerId, placed);
-        // The real world never changed. Touching it shows the truth (see onTouchBlock); otherwise it fades later.
-        director.schedule(EVIDENCE_LIFETIME_TICKS, () -> {
-            if (evidence.remove(viewerId, placed)) {
-                director.illusions().dispel(viewerId, director.server().getPlayerList().getPlayer(viewerId), placed);
-            }
-        });
-        record(member, viewer.getGameProfile().getName(), List.of(), 1, Kind.EVIDENCE,
-                "a block only they could see at " + placed.toShortString());
         return null;
     }
 
@@ -437,16 +391,7 @@ public final class SplitCast {
         if (watch != null && watch.body == body && !watch.revealed) endWatch("vanished when touched");
     }
 
-    /**
-     * The viewer hit or clicked a block. If it's their evidence, the real block is sent right now: the client predicted
-     * breaking it, and when the server acknowledges that it restores whatever it last heard from the server.
-     */
-    void onTouchBlock(ServerPlayer player, BlockPos pos) {
-        if (evidence.remove(player.getUUID(), pos)) director.illusions().dispel(player.getUUID(), player, pos);
-    }
-
     void onPlayerLeft(UUID id) {
-        evidence.remove(id);
         if (watch != null && (watch.viewerId.equals(id))) endWatch("the viewer left");
         if (flicker != null && (flicker.viewerId.equals(id) || flicker.member.id.equals(id))) endFlicker("someone left");
     }
