@@ -117,6 +117,12 @@ public class UnderstudyMod implements ModInitializer {
         EntitySleepEvents.ALLOW_SLEEPING.register((player, pos) ->
                 director != null && player instanceof net.minecraft.server.level.ServerPlayer sp ? director.allowSleep(sp, pos) : null);
 
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((level, player, pos, state, blockEntity) -> {
+            if (director != null && player instanceof net.minecraft.server.level.ServerPlayer p
+                    && state.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop && crop.isMaxAge(state))
+                director.dues().event(p, "harvest", BuiltInRegistries.BLOCK.getKey(crop).toString(), 1);
+        });
+
         // Only public chat is learned. /msg, /tell and other commands never reach this event.
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
             if (director != null) director.onPublicChat(sender, message.signedContent());

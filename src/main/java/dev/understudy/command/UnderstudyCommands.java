@@ -39,6 +39,7 @@ public final class UnderstudyCommands {
     private UnderstudyCommands() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dev.understudy.dues.DuesCommands.register(dispatcher);
         dispatcher.register(literal("understudy")
                 .then(literal("consent")
                         .then(literal("all").executes(c -> consent(c, true, true)))

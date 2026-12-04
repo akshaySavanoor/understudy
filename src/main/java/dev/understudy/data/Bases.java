@@ -31,13 +31,22 @@ public final class Bases {
 
     /** True if {@code pos} is in a built chunk or right next to one (16-32 blocks of margin). */
     public boolean near(String dimension, BlockPos pos) {
+        return near(dimension, pos, PLACEMENTS_FOR_BASE);
+    }
+
+    /** Dues never changes terrain even near an isolated, newly placed block. */
+    public boolean anyPlacementNear(String dimension, BlockPos pos) {
+        return near(dimension, pos, 1);
+    }
+
+    private boolean near(String dimension, BlockPos pos, int minimum) {
         Map<Long, Integer> dim = chunks.get(dimension);
         if (dim == null || dim.isEmpty()) return false;
         int cx = pos.getX() >> 4;
         int cz = pos.getZ() >> 4;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                if (dim.getOrDefault(ChunkPos.asLong(cx + dx, cz + dz), 0) >= PLACEMENTS_FOR_BASE) return true;
+                if (dim.getOrDefault(ChunkPos.asLong(cx + dx, cz + dz), 0) >= minimum) return true;
             }
         }
         return false;

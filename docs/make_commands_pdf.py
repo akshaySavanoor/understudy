@@ -75,7 +75,7 @@ W2 = [46 * mm, 134 * mm]
 
 s = []
 s.append(Paragraph('UNDERSTUDY', H_TITLE))
-s.append(Paragraph('Command guide for testers  |  version 0.8  |  Minecraft Java 1.21.1 (Fabric)', H_SUB))
+s.append(Paragraph('Command guide for testers  |  version 0.9  |  Minecraft Java 1.21.1 (Fabric)', H_SUB))
 
 s.append(Paragraph('How to use this guide', H1))
 s.append(Paragraph(
@@ -244,16 +244,39 @@ for tip in [
     s.append(Paragraph('&bull;&nbsp;&nbsp;' + tip, BODY))
 
 
+s.append(PageBreak())
+s.append(Paragraph('5. Dues', H1))
+s.append(Paragraph('From Performing onward, check your screen at dawn. You might get a torn note. Your friend might '
+                   'get a different one, or have a free day. The task uses things you can find around you. Only you see '
+                   'the note, your progress and the debt bar.', BODY))
+s.append(table([
+    ('/understudy dues', 'Open your current note and read your lost-property clue.', 'Everyone'),
+    ('/understudy dues reroll', 'Exchange this note for a different task. You have one exchange per note.', 'Everyone'),
+    ('/understudy cue dues <player>', 'Hand an eligible player a note now.', 'Operator'),
+    ('/understudy dues <player>', 'Read their task, progress and debt privately.', 'Operator'),
+    ('/understudy dues on|off', 'Turn Dues on or pause it for the whole world. It starts on.', 'Operator'),
+    ('/understudy dues betrayal on|off', 'Allow kill-a-friend tasks when danger is lethal. Starts off.', 'Operator'),
+], W3, ('Command', 'What it does', 'Who can use it')))
+s.append(Paragraph('Paying off debt', H2))
+s.append(Paragraph('Debt grows while a task is open and rises faster at night. Each missed dawn counts the work '
+                   'you already did. Finish the next day for half credit. Three completed notes in a row earn extra '
+                   'relief, and debt cools on free days. Death keeps your debt. Creator speeds up the changes.', BODY))
+s.append(Paragraph('Finding your things', H2))
+s.append(Paragraph('If your food spoils or your bed is taken, you get a private message. Taken gear goes into a chest '
+                   '150-300 blocks away. Read the clue book. An unclaimed chest can move after two game days, and paying '
+                   'your note reveals its exact coordinates. If your bed was taken, the others can still sleep through '
+                   'the night. If you see the Understudy wearing your gear, shine the Spotlight on it or bring it down.', BODY))
+
 def footer(canvas, doc):
     canvas.saveState()
     canvas.setFont('Helvetica', 7.5)
     canvas.setFillColor(GREY)
-    canvas.drawString(15 * mm, 10 * mm, 'Understudy 0.8  -  command guide for testers')
+    canvas.drawString(15 * mm, 10 * mm, 'Understudy 0.9  -  command guide for testers')
     canvas.drawRightString(A4[0] - 15 * mm, 10 * mm, f'Page {doc.page}')
     canvas.restoreState()
 
 
 doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=14 * mm, bottomMargin=16 * mm,
-                        title='Understudy 0.8 - Command guide for testers', author='Understudy')
+                        title='Understudy 0.9 - Command guide for testers', author='Understudy')
 doc.build(s, onFirstPage=footer, onLaterPages=footer)
 print('wrote', OUT)

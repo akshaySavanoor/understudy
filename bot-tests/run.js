@@ -9,7 +9,8 @@ const { Server, Bot, Vec3, sleep } = require('./lib');
 
 const JAR = process.argv[2] && process.argv[2].endsWith('.jar') ? process.argv[2]
     : path.join(__dirname, '..', 'build', 'libs', fs.readdirSync(path.join(__dirname, '..', 'build', 'libs'))
-        .find(f => /^understudy-.*\.jar$/.test(f) && !f.includes('sources')));
+        .filter(f => /^understudy-.*\.jar$/.test(f) && !f.includes('sources'))
+        .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))[0]);
 const FILTER = (process.argv.slice(2).find(a => !a.endsWith('.jar')) || '').split(',').filter(Boolean);
 
 // ---------------------------------------------------------------- the test world
@@ -751,6 +752,123 @@ test('v08:blackout (no death; wake elsewhere; your things are in one of the ches
     check(stillCarrying === 0, 'Alex still carries ' + stillCarrying + ' of the items');
     check(told, 'Alex was never told where the items went');
     return `hp ${hp}, woke ${moved.toFixed(0)} blocks away, ${chests.length} chests, items in ${withItems[0]}`;
+});
+
+// Start at a particular dawn in the disposable bot world. Only edit SavedData with the server stopped.
+// The production commands, inventory, book packets, counter, and sleep logic are all exercised live.
+const nbt = require('prismarine-nbt');
+const zlib = require('zlib');
+const savedData = path.join(__dirname, 'server/world/data/understudy.dat');
+function alexUuid() {
+    // Minecraft's offline-player UUID is UUID.nameUUIDFromBytes("OfflinePlayer:" + name).
+    const bytes = require('crypto').createHash('md5').update('OfflinePlayer:Alex').digest();
+    bytes[6] = (bytes[6] & 15) | 48;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = bytes.toString('hex');
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+async function duesFixture(ledger) {
+    const id = alexUuid();
+    A.quit(); B.quit();
+    await S.stop();
+    const root = (await nbt.parse(fs.readFileSync(savedData))).parsed;
+    const world = root.value.data.value;
+    world.season.value.storyStart = nbt.long(0n);
+    world.season.value.playTicks = nbt.long(26n * 1200n);
+    world.intensity = nbt.string('standard');
+    world.dues = nbt.comp({
+        enabled: nbt.byte(1), betrayal: nbt.byte(0), dawn: nbt.long(10n), worldDay: nbt.long(0n),
+        players: nbt.comp({ [id]: nbt.comp({ ledger: nbt.string(JSON.stringify(ledger)), history: nbt.list(nbt.string([])) }) }),
+        victims: nbt.comp({})
+    });
+    fs.writeFileSync(savedData,zlib.gzipSync(nbt.writeUncompressed(root)));
+    S = new Server(JAR);
+    await S.start(false);
+    A = new Bot('Alex'); B = new Bot('Sam');
+    await A.join(); await B.join();
+    await S.cmd('time set 1000');
+    await S.cmd('gamerule doDaylightCycle false');
+    await S.cmd('understudy danger off');
+    await S.cmd('clear Alex');
+}
+async function savedLedger() {
+    await S.cmd('save-all flush', 1100);
+    const root = nbt.simplify((await nbt.parse(fs.readFileSync(savedData))).parsed);
+    return JSON.parse(root.data.dues.players[alexUuid()].ledger);
+}
+function unpackPos(value) {
+    const packed = BigInt(value);
+    return new Vec3(Number(BigInt.asIntN(26, packed >> 38n)), Number(BigInt.asIntN(12, packed)),
+        Number(BigInt.asIntN(26, packed >> 12n)));
+}
+test('v08:dues-task (private note, one reroll, and earned late credit)', async () => {
+    await duesFixture({});
+    const t = A.mark();
+    check(/issued/.test(await cue('cue dues Alex')), 'cue failed');
+    const first = await cue('dues Alex');
+    await A.say('/understudy dues reroll');
+    const next = await cue('dues Alex');
+    check(first !== next && A.since(t,'open_book').length >= 2, 'missing or repeated private book');
+    await A.say('/understudy dues reroll');
+    check(A.chatSince(t).some(s => s.includes('No reroll')), 'second reroll succeeded');
+    check(!B.since(t,'open_book').length && !B.chatSince(t).some(s => /torn note|Debt [0-9]/i.test(s)), 'Sam received a task or debt');
+    const task = { action:'mine', target:'minecraft:dirt', label:'Mine {n} dirt', dimension:'minecraft:overworld',
+        place:0, amount:2, twist:'ANY' };
+    await duesFixture({task, debt:40, late:true, issued:9});
+    await tp(A,40.5,-60,40.5);
+    await S.cmd('give Alex dirt 2');
+    check(/0\/2/.test(await cue('dues Alex')), 'a gift counted as mined dirt');
+    for (const x of [41,42]) {
+        await S.cmd(`setblock ${x} -60 40 dirt`);
+        await A.bot.dig(A.bot.blockAt(new Vec3(x,-60,40)));
+    }
+    await sleep(350);
+    const paid = await cue('dues Alex');
+    check(/No open task.*Debt 25\//.test(paid),'late completion: '+paid);
+    return 'Only Alex received the book; one reroll; two mined dirt paid 15 debt.';
+});
+test('v08:dues-consequence (private notice and intact lost property)', async () => {
+    await duesFixture({debt:78});
+    await tp(A,500.5,-60,0.5);
+    await S.cmd('setblock 501 -60 0 chest');
+    await S.cmd('give Alex diamond_pickaxe[minecraft:damage=17,minecraft:custom_name=\'{"text":"Alex pick"}\']');
+    const t = A.mark();
+    for (let i=0;i<20 && !A.chatSince(t).some(s => /Lost property took/.test(s));i++) {
+        const chest = await A.bot.openContainer(A.bot.blockAt(new Vec3(501,-60,0)));
+        chest.close(); await sleep(200);
+    }
+    check(A.chatSince(t).some(s => /Lost property took/.test(s)), 'no consequence landed');
+    check(!B.chatSince(t).some(s => /Lost property took/.test(s)), 'notice was public');
+    const l = await savedLedger(), at = unpackPos(l.chest);
+    const distance = Math.hypot(at.x-500,at.z);
+    check(distance>=150 && distance<=300 && !itemCount(A,'diamond_pickaxe'), 'distance or inventory incorrect');
+    await tp(A,at.x+0.5,-60,at.z+0.5);
+    const contents = await S.cmd(`data get block ${at.x} ${at.y} ${at.z} Items`);
+    check(/diamond_pickaxe/.test(contents) && /Alex pick/.test(contents) && /17/.test(contents), 'damaged named item missing: '+contents);
+    return 'Named pick with original damage in chest '+distance.toFixed(0)+' blocks away.';
+});
+test('v08:dues-night (Sam alone skips at 100% after Alex loses a bed)', async () => {
+    await duesFixture({debt:78});
+    await tp(A,500.5,-60,0.5); await tp(B,5.5,-60,24.5);
+    await S.cmd('give Alex red_bed');
+    await S.cmd('setblock 501 -60 0 chest');
+    const t = A.mark();
+    for (let i=0;i<20 && itemCount(A,'red_bed');i++) {
+        const chest = await A.bot.openContainer(A.bot.blockAt(new Vec3(501,-60,0)));
+        chest.close(); await sleep(200);
+    }
+    check(!itemCount(A,'red_bed') && (await savedLedger()).bed, 'bed was not put in lost property');
+    await S.cmd('gamerule playersSleepingPercentage 100');
+    await S.cmd('time set 13500');
+    await S.cmd('gamerule doDaylightCycle true');
+    await sleep(5700);
+    check(B.bot.time.timeOfDay>12000, 'skipped with no actual sleeper');
+    for (let attempt=0;attempt<3 && B.bot.time.timeOfDay>12000;attempt++) {
+        try { await B.bot.sleep(B.bot.blockAt(BASE.bedHead)); } catch (e) { /* one occupied attempt can be refused */ }
+        await sleep(6000);
+    }
+    check(B.bot.time.timeOfDay<12000 && !A.bot.isSleeping, 'Sam sleeping alone did not advance the day');
+    return '100% gamerule, two online players, one actual sleeper; daylight advanced.';
 });
 
 // ---------------------------------------------------------------- runner

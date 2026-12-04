@@ -48,8 +48,8 @@ class Server {
         ].join('\n') + '\n');
     }
 
-    async start() {
-        this.prepare();
+    async start(freshWorld = true) {
+        if (freshWorld) this.prepare();
         this.proc = spawn(JAVA, ['-Xmx2G', '-jar', 'fabric-server-launch.jar', 'nogui'], { cwd: SERVER });
         let buf = '';
         const onData = d => {

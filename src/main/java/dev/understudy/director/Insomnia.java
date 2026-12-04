@@ -105,6 +105,9 @@ final class Insomnia {
         return Math.floorDiv(dayTime - 12000L, 24000L);
     }
 
+    boolean availableTonight() { return lastScareNight != night(); }
+    void useTonight() { lastScareNight = night(); }
+
     private long night() {
         return night(director.server().overworld().getDayTime());
     }

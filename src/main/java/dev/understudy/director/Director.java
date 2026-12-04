@@ -90,6 +90,7 @@ public class Director {
     private final Apparitions apparitions = new Apparitions(this);
     private final Insomnia insomnia = new Insomnia(this);
     private final Tension tension = new Tension(this);
+    private final dev.understudy.dues.Dues dues;
     private final Programme programme = new Programme(this);
     @Nullable private Lure lure;
     @Nullable private Unmasking unmasking;
@@ -105,6 +106,7 @@ public class Director {
     public Director(MinecraftServer server) {
         this.server = server;
         this.data = UnderstudyData.get(server);
+        dues = new dev.understudy.dues.Dues(this);
         data.playbillListener = programme::onPlaybill;
         deleteOldVoiceClips();
     }
@@ -122,6 +124,19 @@ public class Director {
 
     public UnderstudyData data() {
         return data;
+    }
+
+    public dev.understudy.dues.Dues dues() { return dues; }
+
+    public boolean duesScare(ServerPlayer p, java.util.function.BooleanSupplier effect) {
+        return !busy() && running() && stage() != Season.Stage.REHEARSAL && tension.duesScare(p, effect);
+    }
+
+    public boolean bedScareAvailable() { return insomnia.availableTonight(); }
+    public void markBedScare() { insomnia.useTonight(); }
+    public boolean duesAppearance(ServerPlayer p, String id) {
+        Scare scare=Scare.parse(id);
+        return (!scare.needsDanger || danger()!=Danger.OFF) && tension.run(scare,p,false)==null;
     }
 
     public MinecraftServer server() {
@@ -227,6 +242,7 @@ public class Director {
             if (data.season.playTicks % 1200 == 0) data.setDirty();
         }
         runScheduled();
+        dues.tick(ticks);
         boolean running = running();
         if (!running) {
             stopEverything(data.enabled ? "the run is over" : "disabled");
@@ -271,6 +287,7 @@ public class Director {
     }
 
     public void shutdown() {
+        dues.stopEncounters();
         stopEverything(SERVER_STOPPING);
         scheduled.clear();
     }
@@ -346,6 +363,7 @@ public class Director {
         apparitions.onPlayerLeft(id);
         insomnia.onPlayerLeft(id);
         tension.onPlayerLeft(id);
+        dues.left(player);
         if (unmasking != null) unmasking.onPlayerLeft(id);
         trails.remove(id);
         if (lure != null && lure.targetId.equals(id)) {
@@ -389,6 +407,7 @@ public class Director {
     }
 
     public void onBlockPlaced(ServerPlayer player, Block block, BlockPos pos) {
+        dues.placed(player, block, pos);
         // Every player's base is protected, whether they joined the cast or not.
         data.bases.add(player.level().dimension().location().toString(), pos, Stagecraft.isImportant(block));
         data.setDirty();
@@ -405,8 +424,10 @@ public class Director {
      * @return false to cancel the damage
      */
     public boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
+        if (!dues.allowPursuitDamage(entity, source, amount)) return false;
         if (!(entity instanceof ServerPlayer player) || !data.enabled) return true;
         if (unmasking != null && unmasking.isParticipant(player.getUUID())) return unmasking.allowDamage(player, amount);
+        if (!dues.socialDamage(player, source, amount)) return false;
         if (!traps.allowFallDamage(player, source, amount)) return false;
         Entity attacker = source.getEntity();
         if (!(attacker instanceof UnderstudyEntity)) return true;
@@ -421,6 +442,7 @@ public class Director {
 
     /** Changing dimension: anything that was only on their screen is gone. */
     public void onChangedDimension(ServerPlayer player) {
+        dues.changedWorld(player);
         illusions.clear(player.getUUID(), null);
     }
 
@@ -459,6 +481,7 @@ public class Director {
      * @return true if this body is the clone (the caller does nothing else)
      */
     public boolean onCloneHurt(UnderstudyEntity body, DamageSource source, float amount) {
+        if (dues.costumeHit(body, amount, false)) return true;
         if (unmasking == null || !unmasking.isClone(body)) return false;
         if (source.getEntity() instanceof ServerPlayer) unmasking.onHit(source, amount);
         return true;
@@ -493,6 +516,7 @@ public class Director {
         }
         Unmasking u = Unmasking.start(this, group, forced);
         if (u == null) return "Nobody here can take part (creative or spectator).";
+        dues.stopEncounters();
         unmasking = u;
         unmaskedThisSession = true;
         return null;
@@ -599,6 +623,7 @@ public class Director {
     }
 
     public void forget(ServerPlayer player) {
+        dues.forget(player);
         CastMember member = data.cast.get(player.getUUID());
         if (member == null) return;
         if (show != null && show.member == member) endShow("forgotten");
@@ -899,6 +924,7 @@ public class Director {
     // ---------------------------------------------------------------- the Spotlight
 
     public void onSpotlightCaught(ServerPlayer accuser, UnderstudyEntity body) {
+        if (dues.costumeHit(body, 0, true)) return;
         if (unmasking != null && unmasking.isClone(body)) {
             unmasking.onSpotlight(accuser);
             return;
@@ -1081,6 +1107,7 @@ public class Director {
     @Nullable
     public net.minecraft.world.entity.player.Player.BedSleepingProblem allowSleep(ServerPlayer player, BlockPos head) {
         if (!running()) return null;
+        if (dues.sleep(player, head)) return net.minecraft.world.entity.player.Player.BedSleepingProblem.OTHER_PROBLEM;
         return insomnia.allowSleep(player, head);
     }
 

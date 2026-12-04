@@ -89,6 +89,19 @@ final class Tension {
         }
     }
 
+    boolean duesScare(ServerPlayer p, java.util.function.BooleanSupplier effect) {
+        long now = director.ticks();
+        if (now < nextGroupPeak || now < nextAnyScare || director.involved(p.getUUID())) return false;
+        Dread dread = dreadOf(p.getUUID());
+        if (dread.phase == Dread.Phase.RELAX && now - dread.phaseStart < pacing().relaxTicks()) return false;
+        Situation s = sense(p, false);
+        if (s.lowHealth || s.hostileNear || !effect.getAsBoolean()) return false;
+        nextGroupPeak = now + director.data().intensity.groupPeakGapTicks;
+        nextAnyScare = now + 100;
+        dread.rest(now);
+        return true;
+    }
+
     // ---------------------------------------------------------------- sensing
 
     /** The cheap part of the moment, every second. With {@code rich}, everything (see {@link #fill}). */

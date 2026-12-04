@@ -2,7 +2,7 @@
 
 **A Minecraft horror mod that learns your friends, plays them while they're away, and then comes for you.**
 
-Minecraft Java **1.21.1** · **Fabric** · server and every player · version 0.8.0 (alpha)
+Minecraft Java **1.21.1** · **Fabric** · server and every player · version 0.9.0 (alpha)
 
 > You log in to your shared base. *"Sam joined the game."* Sam walks to the farm the way Sam always does,
 > types "ok da" the way Sam always types, adds a few planks to the wall, and logs off.
@@ -145,6 +145,18 @@ Each happens to **one player only**. The friend next to you heard nothing.
 | **Watch, flicker, mirror** | The private scenes above. |
 | **Lights out, lures, traps** | Below. |
 
+### Dues
+
+At dawn from Performing onward, you have about a **one-in-two chance** of receiving a private torn note. A day spent mostly building lowers the chance to about one in five. After two task days you get a break. After two free days you get an offer if there is a fresh task you can do. An unfinished note gets the next day to finish. Your friends only see their own notes.
+
+The task draws on your tools, local terrain, creatures, recipes and friends. An empty-handed player might chop logs or reach a landmark. A player with water and a fishing rod might have to fish at night. The note tells you what counts, and the private bar shows progress and debt. Read it again with `/understudy dues` or exchange it once with `/understudy dues reroll`.
+
+Debt grows while a note is open, faster at night. At standard intensity, finishing pays **30** points, or **15** the next day. Partial progress reduces the missed-dawn charge. Three completions in a row pay another **20**. Free days cool debt by **5**. Debt survives death and caps at **100**. Subtle slows the changes and Creator speeds them up.
+
+As debt rises through **Calm, Restless, Hungry, Hunting and Called to stage**, you may taste spoiled food, find a fresh nick in your tool, hear mobs approaching or lose an item. Each consequence gets a private message and uses the group's scare budget. The Unmasking takes priority. Danger controls how far it can go. Kill-a-friend tasks require both effective lethal danger and the host's explicit betrayal switch.
+
+**Lost property** is a real chest 150–300 blocks away. Read the book for a clue. Finishing your note reveals exact coordinates. An unclaimed chest can move after two game days, with a new clue. If the Understudy wears your gear, catch it with the Spotlight or bring it down. When it takes your bed, the others can still skip the night.
+
 ### Nights
 Some nights a bed scare happens to **one player on the whole server, at most once a night**. It never stops the
 night from being skipped:
@@ -253,7 +265,7 @@ deleted from the world the first time 0.8 starts.)
 3. In the Minecraft Launcher pick the **fabric-loader-1.21.1** profile, press **Play** once, then close the game.
    This creates the `mods` folder.
 4. Put these jars in your `mods` folder:
-   - `understudy-0.8.0+1.21.1.jar`
+   - `understudy-0.9.0+1.21.1.jar`
    - `fabric-api-…+1.21.1.jar`
 
    | System | Mods folder |
@@ -400,6 +412,8 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 | `/understudy consent all` | Join the cast (chat style and habits) |
 | `/understudy consent habits` | Join for habits only. Your stored chat lines are deleted, and it never speaks as you. |
 | `/understudy consent none` | Decline. Everything about you is deleted, and it never plays you. |
+| `/understudy dues` | Read your note, progress, debt and latest clue |
+| `/understudy dues reroll` | Exchange your note once |
 | `/understudy status` | What is stored about you |
 | `/understudy forget me` | Delete everything about you, remove your name from the Playbill, and leave the cast |
 
@@ -407,6 +421,10 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 
 | Command | What it does |
 |---|---|
+| `/understudy cue dues <player>` | Give a private task now |
+| `/understudy dues <player>` | Check their note and debt privately |
+| `/understudy dues on\|off` | Enable or pause Dues for everyone (default on) |
+| `/understudy dues betrayal on\|off` | Allow lethal betrayal tasks when danger is lethal (default off) |
 | `/understudy cue standin <name>` | Play `<name>` now. If they're offline or away it's the real thing; cueing yourself or a friend standing with you shows "two of them". |
 | `/understudy cue scene <viewer> <name> [watch\|whisper\|flicker\|mirror]` | A private scene of `<name>` for `<viewer>` only. Leave out the kind to pick one that fits. |
 | `/understudy cue lure <target> <name>` | `<name>` calls `<target>` over to one of `<name>`'s places, then an ambush |
@@ -489,6 +507,7 @@ Nobody ever gets the same replay twice; it would rather stay silent than repeat 
 - **Only public chat** is learned. `/msg`, `/tell` and commands are never read.
 - **Everything is saved on your server**, in the world folder: `<world>/data/understudy.dat` (chat lines, "come
   here" lines, places, palette, play time, where people have built, the story, the Playbill and settings).
+- Dues stores the note, progress, debt, task history and lost-property clue in the world. `/understudy forget me` clears your account and gives you a final clue for outstanding property.
 - **Nothing is sent anywhere else.** The data only lives on whatever computer runs the server (your PC, or Aternos if you host there), just like your builds and chests. There's no AI and no website, cloud or external service.
 - **Fake chat lines are never signed as the real player**, so they can't be reported to Mojang as that
   player's words.
@@ -541,7 +560,7 @@ Nobody ever gets the same replay twice; it would rather stay silent than repeat 
 
 **Build** (needs JDK 21):
 ```bash
-./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.8.0+1.21.1.jar
+./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.9.0+1.21.1.jar
 ./gradlew test           # tests only
 ./gradlew runServer      # dev server in ./run (set online-mode=false in run/server.properties to test offline)
 ./gradlew runClient --args="--username Sam"   # dev client; open a second one as another name
@@ -593,7 +612,6 @@ each bot actually received. `node run.js "name,name"` runs only matching tests (
 - [ ] Real-client test pass with friends, and screenshots
 - [ ] Publish on Modrinth, then get it accepted on Aternos
 - [ ] Tuning from real play sessions (how often, how hard)
-- [ ] "Dues": rare secret tasks with on-theme consequences (after the first real playtest)
 - [ ] Singleplayer "cast of one" mode (continuing your builds while you're away)
 - [ ] NeoForge build
 - [ ] Newer Minecraft versions

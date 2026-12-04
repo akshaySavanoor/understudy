@@ -26,6 +26,7 @@ public class UnderstudyData extends SavedData {
 
     public final Map<UUID, CastMember> cast = new HashMap<>();
     /** Where anyone has built (cast or not): traps and world tricks stay away. Never reset. */
+    public dev.understudy.dues.DuesData dues = new dev.understudy.dues.DuesData();
     public Bases bases = new Bases();
     public final List<PlaybillEntry> playbill = new ArrayList<>();
     public Intensity intensity = Intensity.STANDARD;
@@ -139,6 +140,7 @@ public class UnderstudyData extends SavedData {
         tag.put("pendingPlaybill", pending);
         tag.putString("danger", danger.id());
         tag.put("season", season.save());
+        tag.put("dues", dues.save());
         tag.put("bases", bases.save());
         ListTag lures = new ListTag();
         for (String k : usedLures) lures.add(net.minecraft.nbt.StringTag.valueOf(k));
@@ -174,6 +176,7 @@ public class UnderstudyData extends SavedData {
             data.danger = Danger.HURTS;
         }
         data.season = Season.load(tag.getCompound("season"));
+        data.dues = dev.understudy.dues.DuesData.load(tag.getCompound("dues"));
         data.bases = Bases.load(tag.getCompound("bases"));
         for (Tag t : tag.getList("usedLures", Tag.TAG_STRING)) data.usedLures.add(t.getAsString());
         for (Tag t : tag.getList("recast", Tag.TAG_COMPOUND)) {

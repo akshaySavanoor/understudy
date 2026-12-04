@@ -2,6 +2,16 @@
   "required": true,
   "package": "dev.understudy.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["PlayerInfoUpdatePacketAccessor", "BlockItemMixin", "ServerCommonPacketListenerMixin"],
+  "mixins": ["PlayerInfoUpdatePacketAccessor", "BlockItemMixin", "ServerCommonPacketListenerMixin",
+    "DuesPlayerMixin",
+    "DuesSleepMixin",
+    "DuesBucketMixin",
+    "DuesConsumeMixin", "DuesFoodMixin",
+    "DuesSlotMixin",
+    "DuesBreedMixin",
+    "DuesTameMixin",
+    "DuesInteractMixin",
+    "DuesBrewMixin",
+    "DuesMapMixin"],
   "injectors": { "defaultRequire": 1 }
 }

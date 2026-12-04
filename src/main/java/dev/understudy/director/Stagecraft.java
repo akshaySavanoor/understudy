@@ -28,14 +28,14 @@ public final class Stagecraft {
     private Stagecraft() {}
 
     /** Untouched natural ground: stone, deepslate, tuff, dirt, netherrack... never anything a player would build with. */
-    static boolean isNatural(BlockState state) {
+    public static boolean isNatural(BlockState state) {
         return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.BASE_STONE_NETHER)
                 || state.is(BlockTags.DIRT) || state.is(Blocks.CALCITE) || state.is(Blocks.SANDSTONE)
                 || state.is(Blocks.SMOOTH_BASALT);
     }
 
     /** True if {@code pos} is near anything anyone has built in this dimension, or a cast member's build site. */
-    static boolean inBaseZone(UnderstudyData data, ServerLevel level, BlockPos pos) {
+    public static boolean inBaseZone(UnderstudyData data, ServerLevel level, BlockPos pos) {
         String dim = level.dimension().location().toString();
         if (data.bases.near(dim, pos)) return true;
         for (CastMember m : data.cast.values()) {
@@ -60,14 +60,14 @@ public final class Stagecraft {
     }
 
     /** No other (non-spectator) player within {@link #ALONE_RADIUS}: nobody nearby can confirm what they saw. */
-    static boolean alone(ServerPlayer player) {
+    public static boolean alone(ServerPlayer player) {
         for (ServerPlayer other : ((ServerLevel) player.level()).players()) {
             if (other != player && !other.isSpectator() && other.distanceTo(player) < ALONE_RADIUS) return false;
         }
         return true;
     }
 
-    static boolean underground(ServerPlayer player) {
+    public static boolean underground(ServerPlayer player) {
         BlockPos eye = BlockPos.containing(player.getEyePosition());
         return player.level().getBrightness(LightLayer.SKY, eye) == 0;
     }
@@ -77,7 +77,7 @@ public final class Stagecraft {
         return !player.isSpectator() && !player.isCreative() && player.isAlive();
     }
 
-    static void soundFor(ServerPlayer player, SoundEvent sound, SoundSource source, Vec3 at, float volume, float pitch) {
+    public static void soundFor(ServerPlayer player, SoundEvent sound, SoundSource source, Vec3 at, float volume, float pitch) {
         soundFor(player, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound), source, at, volume, pitch);
     }
 
