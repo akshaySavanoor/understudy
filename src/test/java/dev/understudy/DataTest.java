@@ -78,9 +78,31 @@ class DataTest {
     }
 
     @Test
+    void basesCoverEveryBuildAndSurviveSaving() {
+        dev.understudy.data.Bases b = new dev.understudy.data.Bases();
+        String ow = "minecraft:overworld";
+        net.minecraft.core.BlockPos home = new net.minecraft.core.BlockPos(100, 64, 100);
+        b.add(ow, home, false);
+        assertFalse(b.near(ow, home), "one stray block isn't a base");
+        b.add(ow, home.east(), false);
+        b.add(ow, home.east(2), false);
+        b.add(ow, home.east(3), false);
+        assertTrue(b.near(ow, home.offset(20, 0, 0)), "a neighbouring chunk is protected too");
+        assertFalse(b.near(ow, home.offset(200, 0, 0)));
+        assertFalse(b.near("minecraft:the_nether", home));
+        net.minecraft.core.BlockPos bed = new net.minecraft.core.BlockPos(-500, 70, 900);
+        b.add(ow, bed, true);
+        assertTrue(b.near(ow, bed), "one bed or chest is enough");
+        dev.understudy.data.Bases copy = dev.understudy.data.Bases.load(b.save());
+        assertTrue(copy.near(ow, home));
+        assertTrue(copy.near(ow, bed));
+        assertEquals(b.size(), copy.size());
+    }
+
+    @Test
     void oldWorldsGetSafeDefaults() {
         UnderstudyData copy = loadData(new net.minecraft.nbt.CompoundTag());
-        assertEquals(dev.understudy.data.Danger.LETHAL, copy.danger);
+        assertEquals(dev.understudy.data.Danger.HURTS, copy.danger);
         assertEquals(3, copy.rounds);
         assertFalse(copy.endless);
         assertEquals(1, copy.season.round);

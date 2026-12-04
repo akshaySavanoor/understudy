@@ -75,6 +75,19 @@ class SeasonTest {
     }
 
     @Test
+    void storyClockRunsOnPlayTime() {
+        Season s = new Season();
+        assertEquals(Season.Stage.REHEARSAL, s.stage(s.storyDay(), Intensity.STANDARD), "the round starts at the first tick");
+        s.playTicks = 3 * Season.STORY_DAY_TICKS - 1;
+        assertEquals(Season.Stage.REHEARSAL, s.stage(s.storyDay(), Intensity.STANDARD));
+        s.playTicks++;
+        assertEquals(Season.Stage.PERFORMING, s.stage(s.storyDay(), Intensity.STANDARD));
+        Season copy = Season.load(s.save());
+        assertEquals(s.playTicks, copy.playTicks);
+        assertEquals(Season.Stage.PERFORMING, copy.stage(copy.storyDay(), Intensity.STANDARD));
+    }
+
+    @Test
     void roundOneTrapsNeverKill() {
         Season s = new Season();
         assertFalse(s.lethalTraps(Danger.LETHAL));

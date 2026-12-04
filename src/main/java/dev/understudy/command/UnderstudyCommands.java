@@ -102,8 +102,7 @@ public final class UnderstudyCommands {
                                             String kind = StringArgumentType.getString(c, "kind");
                                             String name = EntityArgument.getPlayer(c, "target").getGameProfile().getName();
                                             return result(c, director(c).cueBed(EntityArgument.getPlayer(c, "target"), kind),
-                                                    kind.equalsIgnoreCase("steal") ? name + "'s bed is gone. Check the Playbill for where it went."
-                                                            : "The next time " + name + " tries to sleep at night: " + kind + ".");
+                                                    "The next time " + name + " tries to sleep at night: " + kind + ".");
                                         }))))
                         .then(literal("comedy").then(argument("target", EntityArgument.player())
                                 .executes(c -> result(c, director(c).cueComedy(EntityArgument.getPlayer(c, "target")), "Encore."))))
@@ -348,7 +347,7 @@ public final class UnderstudyCommands {
                 : String.format("Round %d of %s. Stage: %s (day %d of this round). Wins %d, losses %d, draws %d. Rage %d/%d. "
                                 + "Finale after %d more performance(s). Danger: %s. Intensity: %s.",
                         s.round, data.endless ? "endless" : String.valueOf(data.rounds), d.stage().name().toLowerCase(java.util.Locale.ROOT),
-                        s.daysIn(d.server().overworld().getDayTime() / 24000L), s.wins, s.losses, s.draws, s.rage, Season.MAX_RAGE,
+                        s.daysIn(s.storyDay()), s.wins, s.losses, s.draws, s.rage, Season.MAX_RAGE,
                         Math.max(0, data.intensity.curtainAfter - data.performancesSinceCurtain), d.danger().id(), data.intensity.id());
         c.getSource().sendSuccess(() -> Component.literal(text), false);
         return 1;

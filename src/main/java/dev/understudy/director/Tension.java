@@ -59,7 +59,6 @@ final class Tension {
     void tick() {
         long now = director.ticks();
         if (now % 20 != 0) return;
-        if (now % 600 == 0) director.insomnia().considerTheft();
         Season.Stage stage = director.stage();
         Dread.Pacing pacing = pacing();
         List<ServerPlayer> players = new ArrayList<>(director.server().getPlayerList().getPlayers());
@@ -116,8 +115,11 @@ final class Tension {
         s.night = level.dimension() == Level.OVERWORLD && level.isNight();
         s.atBase = Stagecraft.inBaseZone(director.data(), level, p.blockPosition());
         s.lowHealth = p.getHealth() <= 8.0F;
-        s.hostileNear = !level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(12),
-                m -> m instanceof Enemy && m.isAlive()).isEmpty();
+        // Only a monster that's actually a threat holds a scare back: one in sight within 8 blocks, or one hunting
+        // this player within 16. A zombie behind the cave wall doesn't count.
+        s.hostileNear = !level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(16),
+                m -> m instanceof Enemy && m.isAlive() && (m.getTarget() == p
+                        || m.distanceToSqr(p) <= 64 && m.hasLineOfSight(p))).isEmpty();
         s.onGround = p.onGround();
         s.inWater = p.isInWater();
         s.sleeping = p.isSleeping();

@@ -41,19 +41,17 @@ import java.util.UUID;
 /**
  * Nights are not for sleeping.
  * <ul>
- *   <li><b>Occupied</b>: someone is already in your bed. It's wearing your face. Look away and it's gone, but the
- *       bed stays "occupied" all night.</li>
- *   <li><b>Monsters</b>: "You may not rest now; there are monsters nearby." There aren't. Something knocks.</li>
- *   <li><b>Wake</b>: you fall asleep, and wake up a moment later with it standing at the foot of the bed.
- *       No more sleep tonight.</li>
- *   <li><b>Stolen</b>: while you're far from home at night, your bed disappears. It's in a friend's chest.</li>
+ *   <li><b>Occupied</b>: someone is already in your bed. It's wearing your face. Look away and it's gone; try
+ *       again and you can sleep.</li>
+ *   <li><b>Wake</b>: you fall asleep, and wake up a moment later with it standing at the foot of the bed. You can
+ *       go back to sleep.</li>
  * </ul>
- * Each player gets at most one of these per night, and in multiplayer one sleepless player means the night isn't
- * skipped for anyone.
+ * At most one player on the server gets one of these per night, and it never stops the night being skipped: the
+ * refusal only lasts one try.
  */
 final class Insomnia {
     enum Kind {
-        OCCUPIED, MONSTERS, WAKE, STEAL;
+        OCCUPIED, WAKE;
 
         String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -61,22 +59,16 @@ final class Insomnia {
     }
 
     private static final int VISION_MAX_TICKS = 200;
-    private static final int STEAL_MIN_OWNER_DISTANCE = 64;
-    private static final int STEAL_WITNESS_DISTANCE = 24;
 
     private final Director director;
     private final RandomSource random = RandomSource.create();
-    /** The night (day number) each player can't sleep, and how they'll be refused. */
-    private final Map<UUID, Sleepless> sleepless = new HashMap<>();
     /** The night each player's sleep was last decided, so it's rolled once per night. */
     private final Map<UUID, Long> decided = new HashMap<>();
     private final Map<UUID, Kind> armed = new HashMap<>();
     private final Map<UUID, Long> wakeAt = new HashMap<>();
-    private final Set<UUID> stolenThisSession = new HashSet<>();
-    private long lastTheftNight = -1;
+    /** The last night anyone on the server got a bed scare: at most one per night. */
+    private long lastScareNight = Long.MIN_VALUE;
     @Nullable private Vision vision;
-
-    private record Sleepless(long night, Kind how) {}
 
     private static final class Vision {
         final UUID viewerId;
@@ -139,29 +131,18 @@ final class Insomnia {
         if (!p.level().isNight() && !p.level().isThundering()) return null;
         if (p.position().distanceTo(Vec3.atBottomCenterOf(head)) > 3.5) return null;
         long night = night();
-        // A stage-manager cue always wins, even on a night that already refused them.
+        // A stage-manager cue always wins.
         Kind kind = armed.remove(p.getUUID());
-        if (kind == null) {
-            Sleepless s = sleepless.get(p.getUUID());
-            if (s != null && s.night() == night) return refuse(p, head, s.how());
-            kind = roll(p, night);
-        } else {
-            sleepless.remove(p.getUUID());
-        }
+        if (kind == null) kind = roll(p, night);
         if (kind == null) return null;
         decided.put(p.getUUID(), night);
+        lastScareNight = night;
         switch (kind) {
             case OCCUPIED -> {
                 if (!showInBed(p, head)) return null;
-                sleepless.put(p.getUUID(), new Sleepless(night, Kind.OCCUPIED));
                 note(p, "someone was asleep in their bed, wearing their face");
-                return refuse(p, head, Kind.OCCUPIED);
-            }
-            case MONSTERS -> {
-                sleepless.put(p.getUUID(), new Sleepless(night, Kind.MONSTERS));
-                director.nightmares().knock(p);
-                note(p, "couldn't sleep: \"monsters nearby\". There were none");
-                return refuse(p, head, Kind.MONSTERS);
+                // Only this one try: the next click sleeps normally, so the night can still be skipped.
+                return refuse(p, head);
             }
             case WAKE -> {
                 wakeAt.put(p.getUUID(), director.ticks() + 50 + random.nextInt(30));
@@ -178,33 +159,24 @@ final class Insomnia {
         Long last = decided.get(p.getUUID());
         if (last != null && last == night) return null;
         decided.put(p.getUUID(), night);
+        if (lastScareNight == night) return null;
         if (!director.running()) return null;
         Season.Stage stage = director.stage();
         if (stage == Season.Stage.REHEARSAL || director.huntActive()) return null;
         double chance = director.data().intensity.sleeplessChance * (1 + 0.25 * director.data().season.rage);
         if (random.nextDouble() > chance) return null;
-        if (stage == Season.Stage.DANGEROUS) {
-            float r = random.nextFloat();
-            return r < 0.4F ? Kind.WAKE : r < 0.7F ? Kind.OCCUPIED : Kind.MONSTERS;
-        }
-        return random.nextBoolean() ? Kind.OCCUPIED : Kind.MONSTERS;
+        if (stage == Season.Stage.DANGEROUS && random.nextBoolean()) return Kind.WAKE;
+        return Kind.OCCUPIED;
     }
 
     /**
      * Fabric asks before vanilla sets the spawn point, so a refused night would otherwise not make this their bed.
      * Set it the way vanilla does ("Respawn point set"), then refuse.
      */
-    private static Player.BedSleepingProblem refuse(ServerPlayer p, BlockPos head, Kind how) {
+    private static Player.BedSleepingProblem refuse(ServerPlayer p, BlockPos head) {
         p.setRespawnPosition(p.level().dimension(), head, p.getYRot(), false, true);
-        return refuse(p, how);
-    }
-
-    private static Player.BedSleepingProblem refuse(ServerPlayer p, Kind how) {
-        if (how == Kind.OCCUPIED) {
-            p.displayClientMessage(Component.translatable("block.minecraft.bed.occupied"), true);
-            return Player.BedSleepingProblem.OTHER_PROBLEM;
-        }
-        return Player.BedSleepingProblem.NOT_SAFE;
+        p.displayClientMessage(Component.translatable("block.minecraft.bed.occupied"), true);
+        return Player.BedSleepingProblem.OTHER_PROBLEM;
     }
 
     /** Puts a body in the bed, wearing the player's own face (or its true form, if they aren't in the cast). */
@@ -251,7 +223,6 @@ final class Insomnia {
     private void wake(ServerPlayer p) {
         BlockPos head = p.getSleepingPos().orElse(null);
         p.stopSleepInBed(true, true);
-        sleepless.put(p.getUUID(), new Sleepless(night(), Kind.MONSTERS));
         Stagecraft.stopMusic(p);
         Stagecraft.soundFor(p, SoundEvents.BELL_RESONATE, SoundSource.HOSTILE, p.getEyePosition(), 1.0F, 0.5F);
         p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 60, 0, false, false));
@@ -331,104 +302,6 @@ final class Insomnia {
 
     // ---------------------------------------------------------------- the stolen bed
 
-    /** Called every 30 seconds at night: maybe someone far from home loses their bed. */
-    void considerTheft() {
-        if (director.stage() != Season.Stage.DANGEROUS || director.danger() == Danger.OFF) return;
-        if (!director.server().overworld().isNight()) return;
-        long night = night();
-        if (lastTheftNight == night) return;
-        // Roughly bedTheftChance per night: there are ~20 checks in a night.
-        if (random.nextDouble() > director.data().intensity.bedTheftChance / 20.0) return;
-        List<ServerPlayer> players = director.server().getPlayerList().getPlayers();
-        for (ServerPlayer p : players) {
-            if (stolenThisSession.contains(p.getUUID())) continue;
-            if (steal(p, false) == null) return;
-        }
-    }
-
-    /**
-     * Takes {@code owner}'s bed and puts it, as an item, into a chest at another cast member's base (or any chest near
-     * the bed). Nothing is deleted: if there's no chest with room, nothing happens.
-     */
-    @Nullable
-    String steal(ServerPlayer owner, boolean forced) {
-        BlockPos pos = owner.getRespawnPosition();
-        if (pos == null) return owner.getGameProfile().getName() + " hasn't slept in a bed (no respawn point).";
-        ServerLevel level = director.server().getLevel(owner.getRespawnDimension());
-        if (level == null) return "Their bed's dimension isn't loaded.";
-        // Never load chunks for this: if nobody has the bed's area loaded, it simply doesn't happen tonight.
-        if (!level.isLoaded(pos)) return "Their bed isn't in a loaded area right now (someone needs to be within view distance of it).";
-        BlockState state = level.getBlockState(pos);
-        if (!(state.getBlock() instanceof BedBlock)) return "Their respawn point isn't a bed.";
-        if (state.getValue(BedBlock.OCCUPIED)) return "Someone is sleeping in it.";
-        BlockPos other = pos.relative(BedBlock.getConnectedDirection(state));
-        BlockPos head = state.getValue(BedBlock.PART) == BedPart.HEAD ? pos : other;
-        if (!forced) {
-            if (owner.level() == level && owner.position().distanceTo(Vec3.atCenterOf(head)) < STEAL_MIN_OWNER_DISTANCE) {
-                return "They're too close to their bed.";
-            }
-            for (ServerPlayer p : level.players()) {
-                if (!p.isSpectator() && p.position().distanceTo(Vec3.atCenterOf(head)) < STEAL_WITNESS_DISTANCE) return "Someone would see.";
-            }
-        }
-        // Where it goes: a chest at a friend's base first (blame), otherwise any chest near the bed.
-        String into = null;
-        BlockPos chestPos = null;
-        String dim = level.dimension().location().toString();
-        for (CastMember m : director.data().cast.values()) {
-            if (m.id.equals(owner.getUUID()) || !m.isCast()) continue;
-            for (CastMember.BuildSite site : m.buildSites) {
-                if (!site.dimension().equals(dim)) continue;
-                BlockPos c = Mischief.findContainer(level, site.pos(), 10, false, random, at -> hasRoom(level, at));
-                if (c != null) {
-                    chestPos = c;
-                    into = m.name + "'s chest";
-                    break;
-                }
-            }
-            if (chestPos != null) break;
-        }
-        if (chestPos == null) {
-            // Not the chest right beside the bed: it has to be somewhere they'd have to go looking.
-            BlockPos c = Mischief.findContainer(level, head, 24, false, random, at -> !at.closerThan(head, 6) && hasRoom(level, at));
-            if (c != null) {
-                chestPos = c;
-                into = "a chest " + (int) Math.sqrt(c.distSqr(head)) + " blocks away";
-            }
-        }
-        if (chestPos == null) return "No chest with room to hide it in.";
-        if (!(level.getBlockEntity(chestPos) instanceof Container chest)) return "The chest is gone.";
-        Block bedBlock = state.getBlock();
-        for (int i = 0; i < chest.getContainerSize(); i++) {
-            if (chest.getItem(i).isEmpty()) {
-                chest.setItem(i, new ItemStack(bedBlock.asItem()));
-                chest.setChanged();
-                break;
-            }
-        }
-        // Head first: only the head half drops a bed, and the foot then breaks on its own with nothing to drop.
-        // Either way the bed is moved, never copied.
-        BlockPos foot = head.equals(pos) ? other : pos;
-        int flags = Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS;
-        level.setBlock(head, Blocks.AIR.defaultBlockState(), flags);
-        if (level.getBlockState(foot).getBlock() instanceof BedBlock) level.setBlock(foot, Blocks.AIR.defaultBlockState(), flags);
-        level.playSound(null, head, SoundEvents.WOOL_BREAK, SoundSource.BLOCKS, 0.4F, 0.6F);
-        stolenThisSession.add(owner.getUUID());
-        lastTheftNight = night();
-        String name = owner.getGameProfile().getName();
-        director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), "nobody", List.of(name), List.of(), 0,
-                "took " + name + "'s bed in the night. It's in " + into + "."), false);
-        return null;
-    }
-
-    private static boolean hasRoom(Level level, BlockPos c) {
-        if (!(level.getBlockEntity(c) instanceof Container container)) return false;
-        for (int i = 0; i < container.getContainerSize(); i++) if (container.getItem(i).isEmpty()) return true;
-        return false;
-    }
-
-    // ---------------------------------------------------------------- housekeeping
-
     void onPlayerLeft(UUID id) {
         wakeAt.remove(id);
         if (vision != null && vision.viewerId.equals(id)) endVision();
@@ -441,11 +314,9 @@ final class Insomnia {
 
     void reset() {
         end();
-        sleepless.clear();
         decided.clear();
         armed.clear();
-        stolenThisSession.clear();
-        lastTheftNight = -1;
+        lastScareNight = Long.MIN_VALUE;
     }
 
     private void note(ServerPlayer p, String what) {

@@ -25,6 +25,8 @@ public class UnderstudyData extends SavedData {
             new Factory<>(UnderstudyData::new, UnderstudyData::load, null);
 
     public final Map<UUID, CastMember> cast = new HashMap<>();
+    /** Where anyone has built (cast or not): traps and world tricks stay away. Never reset. */
+    public Bases bases = new Bases();
     public final List<PlaybillEntry> playbill = new ArrayList<>();
     public Intensity intensity = Intensity.STANDARD;
     public boolean enabled = true;
@@ -35,7 +37,7 @@ public class UnderstudyData extends SavedData {
     public int curtains;
     /** Cast members who were offline at a Curtain and still need their copy of the Playbill. */
     public final Set<UUID> pendingPlaybill = new HashSet<>();
-    public Danger danger = Danger.LETHAL;
+    public Danger danger = Danger.HURTS;
     /** Finale wins needed for the true ending. */
     public int rounds = 3;
     /** Never reach the true ending: it comes back stronger forever. */
@@ -155,6 +157,7 @@ public class UnderstudyData extends SavedData {
         tag.putInt("rounds", rounds);
         tag.putBoolean("endless", endless);
         tag.put("season", season.save());
+        tag.put("bases", bases.save());
         ListTag lures = new ListTag();
         for (String k : usedLures) lures.add(net.minecraft.nbt.StringTag.valueOf(k));
         tag.put("usedLures", lures);
@@ -192,13 +195,14 @@ public class UnderstudyData extends SavedData {
         data.curtains = tag.getInt("curtains");
         for (Tag t : tag.getList("pendingPlaybill", Tag.TAG_INT_ARRAY)) data.pendingPlaybill.add(net.minecraft.nbt.NbtUtils.loadUUID(t));
         try {
-            data.danger = tag.contains("danger") ? Danger.parse(tag.getString("danger")) : Danger.LETHAL;
+            data.danger = tag.contains("danger") ? Danger.parse(tag.getString("danger")) : Danger.HURTS;
         } catch (IllegalArgumentException ignored) {
-            data.danger = Danger.LETHAL;
+            data.danger = Danger.HURTS;
         }
         data.rounds = tag.contains("rounds") ? Math.max(1, tag.getInt("rounds")) : 3;
         data.endless = tag.getBoolean("endless");
         data.season = Season.load(tag.getCompound("season"));
+        data.bases = Bases.load(tag.getCompound("bases"));
         for (Tag t : tag.getList("usedLures", Tag.TAG_STRING)) data.usedLures.add(t.getAsString());
         for (Tag t : tag.getList("recast", Tag.TAG_COMPOUND)) {
             CompoundTag ct = (CompoundTag) t;

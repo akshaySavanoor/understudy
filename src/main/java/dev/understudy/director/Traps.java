@@ -228,8 +228,11 @@ public final class Traps {
         });
     }
 
+    private static final float SAFE_FALL_HEALTH = 8.0F;
+
     /**
-     * Called for every damage event. A fall caused by a non-lethal trap never takes a player below one heart.
+     * Called for every damage event. A fall caused by a non-lethal trap never takes a player below four hearts, so
+     * nobody is left on one heart in a dark cave.
      * @return false to cancel the damage
      */
     boolean allowFallDamage(ServerPlayer player, DamageSource source, float amount) {
@@ -241,8 +244,8 @@ public final class Traps {
             return true;
         }
         victims.remove(player.getUUID());
-        if (v.lethal() || player.getHealth() - amount >= 2.0F) return true;
-        if (player.getHealth() > 2.0F) player.setHealth(2.0F);
+        if (v.lethal() || player.getHealth() - amount >= SAFE_FALL_HEALTH) return true;
+        if (player.getHealth() > SAFE_FALL_HEALTH) player.setHealth(SAFE_FALL_HEALTH);
         return false;
     }
 

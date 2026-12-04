@@ -34,15 +34,25 @@ public final class Stagecraft {
                 || state.is(Blocks.SMOOTH_BASALT);
     }
 
-    /** True if {@code pos} is near any cast member's build site in this dimension. */
+    /** True if {@code pos} is near anything anyone has built in this dimension, or a cast member's build site. */
     static boolean inBaseZone(UnderstudyData data, ServerLevel level, BlockPos pos) {
         String dim = level.dimension().location().toString();
+        if (data.bases.near(dim, pos)) return true;
         for (CastMember m : data.cast.values()) {
             for (CastMember.BuildSite site : m.buildSites) {
                 if (site.dimension().equals(dim) && site.pos().closerThan(pos, BASE_RADIUS)) return true;
             }
         }
         return false;
+    }
+
+    /** Beds, chests, furnaces, signs and other blocks with contents or a job, crafting tables, doors: a base. */
+    static boolean isImportant(net.minecraft.world.level.block.Block block) {
+        return block instanceof net.minecraft.world.level.block.EntityBlock
+                || block instanceof net.minecraft.world.level.block.CraftingTableBlock
+                || block instanceof net.minecraft.world.level.block.DoorBlock
+                || block instanceof net.minecraft.world.level.block.TrapDoorBlock
+                || block instanceof net.minecraft.world.level.block.AnvilBlock;
     }
 
     static boolean nearSpawn(ServerLevel level, BlockPos pos) {

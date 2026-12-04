@@ -37,8 +37,20 @@ public final class Season {
     /** 0-3. Grows when it wins the finale; shrinks when it loses. Shorter cooldowns, harder hunts. */
     public int rage;
     public boolean ended;
-    /** In-game day the current round started, or -1 if not started yet. */
+    /** Story day the current round started, or -1 if not started yet. */
     public long roundStartDay = -1;
+    /**
+     * Ticks played with at least one player online. The story clock runs on this, not on the world's time of day, so
+     * {@code /time set}, sleeping and a frozen daylight cycle can't move it.
+     */
+    public long playTicks;
+
+    /** One story day is one full Minecraft day (20 minutes) of actual play. */
+    public static final long STORY_DAY_TICKS = 24000L;
+
+    public long storyDay() {
+        return playTicks / STORY_DAY_TICKS;
+    }
 
     public Result win(int rounds, boolean endless) {
         wins++;
@@ -107,6 +119,7 @@ public final class Season {
         tag.putInt("rage", rage);
         tag.putBoolean("ended", ended);
         tag.putLong("startDay", roundStartDay);
+        tag.putLong("playTicks", playTicks);
         return tag;
     }
 
@@ -120,6 +133,12 @@ public final class Season {
         s.rage = Math.max(0, Math.min(MAX_RAGE, tag.getInt("rage")));
         s.ended = tag.getBoolean("ended");
         s.roundStartDay = tag.contains("startDay") ? tag.getLong("startDay") : -1;
+        if (tag.contains("playTicks")) {
+            s.playTicks = Math.max(0, tag.getLong("playTicks"));
+        } else {
+            // Saved by an older version on the world's day clock: start the play clock fresh.
+            s.roundStartDay = -1;
+        }
         return s;
     }
 }

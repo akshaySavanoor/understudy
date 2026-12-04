@@ -27,7 +27,7 @@ final class Dread {
     static final double BUILD_KICK = 10;
     static final double PEAK_KICK = 25;
     /** A peak that can't find anything that fits gives up after this long, and the player gets a rest anyway. */
-    static final long PEAK_PATIENCE = 20L * 60;
+    static final long PEAK_PATIENCE = 20L * 180;
     static final long RETRY = 20L * 10;
 
     /** How long each phase takes, from the intensity (and shortened by rage). */

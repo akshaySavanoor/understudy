@@ -218,7 +218,7 @@ public class Director {
     }
 
     public Season.Stage stage() {
-        long day = server.overworld().getDayTime() / 24000L;
+        long day = data.season.storyDay();
         long before = data.season.roundStartDay;
         Season.Stage stage = data.season.stage(day, data.intensity);
         if (before != data.season.roundStartDay) data.setDirty();
@@ -238,6 +238,10 @@ public class Director {
 
     public void tick() {
         ticks++;
+        if (!server.getPlayerList().getPlayers().isEmpty()) {
+            data.season.playTicks++;
+            if (data.season.playTicks % 1200 == 0) data.setDirty();
+        }
         runScheduled();
         boolean running = running();
         if (!running) {
@@ -402,6 +406,9 @@ public class Director {
     }
 
     public void onBlockPlaced(ServerPlayer player, Block block, BlockPos pos) {
+        // Every player's base is protected, whether they joined the cast or not.
+        data.bases.add(player.level().dimension().location().toString(), pos, Stagecraft.isImportant(block));
+        data.setDirty();
         if (data.enabled) cues.onPlaced(player, block, pos);
         CastMember member = data.cast.get(player.getUUID());
         if (!data.enabled || member == null || !member.isCast()) return;
@@ -1095,16 +1102,15 @@ public class Director {
         return tension.run(scare, target, true);
     }
 
-    /** Stage-manager cue for the night: steal their bed now, or arm what happens the next time they try to sleep. */
+    /** Stage-manager cue for the night: arm what happens the next time they try to sleep. */
     @Nullable
     public String cueBed(ServerPlayer target, String id) {
         Insomnia.Kind kind;
         try {
             kind = Insomnia.Kind.valueOf(id.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            return "Use occupied, monsters, wake or steal.";
+            return "Use occupied or wake.";
         }
-        if (kind == Insomnia.Kind.STEAL) return insomnia.steal(target, true);
         insomnia.arm(target, kind);
         return null;
     }
