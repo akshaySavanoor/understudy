@@ -2,6 +2,7 @@ package dev.understudy;
 
 import dev.understudy.command.UnderstudyCommands;
 import dev.understudy.director.Director;
+import dev.understudy.director.Speech;
 import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.item.SpotlightItem;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
@@ -128,6 +129,9 @@ public class UnderstudyMod implements ModInitializer {
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 UnderstudyCommands.register(dispatcher));
+
+        // Roles and heard ledger for learned lines and voice clips (after the Director's own listeners).
+        Speech.registerEvents();
 
         LOG.info("Understudy loaded. The cast is assembling.");
     }

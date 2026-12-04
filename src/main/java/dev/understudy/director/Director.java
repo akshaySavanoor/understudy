@@ -11,6 +11,7 @@ import dev.understudy.data.Season;
 import dev.understudy.data.UnderstudyData;
 import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.net.FakeChatPayload;
+import dev.understudy.speech.LineRole;
 import dev.understudy.voice.Voice;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -340,7 +341,7 @@ public class Director {
         if (data.enabled && member != null && member.chatConsent && member.isCast()) {
             String clean = text.strip();
             if (!clean.isEmpty() && clean.length() <= MAX_LINE_LENGTH) {
-                member.addLine(clean);
+                Speech.learn(member, sender, clean);
                 data.setDirty();
                 Map<UUID, Vec3> others = new HashMap<>();
                 for (ServerPlayer p : ((ServerLevel) sender.level()).players()) {
@@ -363,7 +364,7 @@ public class Director {
         schedule(50 + random.nextInt(90), () -> {
             if (show != s || s.revealed) return;
             // Sometimes it answers out loud, in the friend's own recorded voice.
-            if (canVoice && (!canChat || random.nextFloat() < 0.4F) && Voice.playFromEntity(s.member.id, s.body, null)) {
+            if (canVoice && (!canChat || random.nextFloat() < 0.4F) && Voice.playFromEntity(s.member.id, s.body, null, LineRole.ANSWER)) {
                 s.said.add("[voice clip]");
                 return;
             }
@@ -371,8 +372,8 @@ public class Director {
             boolean enoughLines = s.member.lines.size() >= data.intensity.minLines;
             String reply = !enoughLines || random.nextDouble() < data.intensity.lineTellChance
                     ? "line?"
-                    : ChatStyle.reply(s.member.lines, random);
-            speak(s, reply);
+                    : Speech.line(this, s.member, server.getPlayerList().getPlayers(), LineRole.ANSWER);
+            if (reply != null) speak(s, reply);
         });
     }
 
@@ -781,12 +782,13 @@ public class Director {
         if (s.voiceLeft > 0 && ticks >= s.nextVoiceTick) {
             s.voiceLeft--;
             s.nextVoiceTick = ticks + 600 + random.nextInt(900);
-            if (Voice.playFromEntity(s.member.id, s.body, null)) s.said.add("[voice clip]");
+            if (Voice.playFromEntity(s.member.id, s.body, null, Speech.standInRole(s))) s.said.add("[voice clip]");
         }
         if (s.linesLeft > 0 && ticks >= s.nextLineTick) {
             s.linesLeft--;
             s.nextLineTick = ticks + 400 + random.nextInt(800);
-            speak(s, ChatStyle.generate(s.member.lines, random));
+            String line = Speech.line(this, s.member, server.getPlayerList().getPlayers(), Speech.standInRole(s));
+            if (line != null) speak(s, line);
         }
 
         if (!s.evidenceDone && elapsed > s.durationTicks * 0.65) {

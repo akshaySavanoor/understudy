@@ -2,6 +2,7 @@ package dev.understudy.director;
 
 import dev.understudy.UnderstudyMod;
 import dev.understudy.data.CastMember;
+import dev.understudy.speech.LineRole;
 import dev.understudy.data.PlaybillEntry;
 import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.voice.Voice;
@@ -97,15 +98,13 @@ final class Lure {
         RandomSource random = RandomSource.create();
         String how;
         Vec3 toward = Stagecraft.toward(target.getEyePosition(), Vec3.atCenterOf(dest), 20);
-        List<String> calls = member.chatConsent ? member.callLines.stream()
-                .filter(l -> !director.data().lureUsed(target.getUUID(), l)).toList() : List.of();
         Stagecraft.stopMusic(target);
-        if (!calls.isEmpty() && (random.nextFloat() < 0.7F || !canSpeak(member))) {
-            String line = calls.get(random.nextInt(calls.size()));
+        String line = random.nextFloat() < 0.7F || !canSpeak(member) ? Speech.line(director, member, target, LineRole.CALL) : null;
+        if (line != null) {
             director.sendFakeChat(target, member, line);
             director.data().markLureUsed(target.getUUID(), line);
             how = "\"" + line + "\"";
-        } else if (canSpeak(member) && Voice.playAt(member.id, level, toward, target.getUUID())) {
+        } else if (canSpeak(member) && Voice.playAt(member.id, level, toward, target.getUUID(), LineRole.CALL)) {
             how = "their voice";
         } else {
             how = "mining noises";

@@ -396,6 +396,7 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 | `/understudy consent habits` | Join for habits only. Your stored chat lines are deleted, and it never speaks as you. |
 | `/understudy consent none` | Decline. Everything about you is deleted, and it never plays you. |
 | `/understudy consent voice on` / `off` | Allow voice clips. `off` deletes every clip. |
+| `/understudy consent voice self` | Keep voice clips, but only ever play them back to you. `on` shares them again. |
 | `/understudy status` | What is stored about you |
 | `/understudy forget me` | Delete everything about you, remove your name from the Playbill, and leave the cast |
 

@@ -54,7 +54,8 @@ public final class UnderstudyCommands {
                         .then(literal("none").executes(c -> consent(c, false, false)))
                         .then(literal("voice")
                                 .then(literal("on").executes(c -> voice(c, true)))
-                                .then(literal("off").executes(c -> voice(c, false)))))
+                                .then(literal("off").executes(c -> voice(c, false)))
+                                .then(literal("self").executes(UnderstudyCommands::voiceSelf))))
                 .then(literal("forget").then(literal("me").executes(UnderstudyCommands::forget)))
                 .then(literal("status").executes(UnderstudyCommands::status))
                 .then(literal("cue").requires(s -> s.hasPermission(2))
@@ -187,6 +188,7 @@ public final class UnderstudyCommands {
     private static int voice(CommandContext<CommandSourceStack> c, boolean on) throws CommandSyntaxException {
         ServerPlayer player = c.getSource().getPlayerOrException();
         boolean result = director(c).setVoiceConsent(player, on);
+        if (on && result) setVoiceSelfOnly(player, false);
         String msg;
         if (on && !result) msg = "Join the cast first (/understudy consent all or habits), then allow voice.";
         else if (on) msg = (Voice.available() ? "" : "Simple Voice Chat isn't installed on this server, so nothing will be recorded yet. ")
@@ -194,6 +196,29 @@ public final class UnderstudyCommands {
         else msg = "Voice off. All stored clips of your voice were deleted.";
         c.getSource().sendSuccess(() -> Component.literal(msg), false);
         return 1;
+    }
+
+    /** Voice on, but their clips are only ever played back to themselves. "/understudy consent voice on" undoes it. */
+    private static int voiceSelf(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        ServerPlayer player = c.getSource().getPlayerOrException();
+        if (!director(c).setVoiceConsent(player, true)) {
+            c.getSource().sendFailure(Component.literal("Join the cast first (/understudy consent all or habits), then allow voice."));
+            return 0;
+        }
+        setVoiceSelfOnly(player, true);
+        c.getSource().sendSuccess(() -> Component.literal((Voice.available() ? "" : "Simple Voice Chat isn't installed on this server, so nothing will be recorded yet. ")
+                + "Voice allowed, for your ears only: clips of your voice are only ever played back to you. "
+                + "/understudy consent voice on shares them with the story, off deletes them."), false);
+        return 1;
+    }
+
+    private static void setVoiceSelfOnly(ServerPlayer player, boolean selfOnly) {
+        Director d = UnderstudyMod.director();
+        if (d == null) return;
+        CastMember m = d.data().member(player.getUUID(), player.getGameProfile().getName());
+        m.voiceSelfOnly = selfOnly;
+        Voice.setSelfOnly(m.id, selfOnly);
+        d.data().setDirty();
     }
 
     private static int forget(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {

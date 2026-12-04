@@ -2,6 +2,7 @@ package dev.understudy.director;
 
 import dev.understudy.UnderstudyMod;
 import dev.understudy.data.CastMember;
+import dev.understudy.speech.LineRole;
 import dev.understudy.data.PlaybillEntry;
 import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.voice.Voice;
@@ -204,7 +205,9 @@ public final class SplitCast {
         if (!forced && !realOneFarAway(member, viewer)) return "The real " + member.name + " is too close.";
         Vec3 look = viewer.getViewVector(1.0F);
         Vec3 behind = viewer.getEyePosition().subtract(look.x * 6, 0, look.z * 6);
-        Voice.playAt(member.id, (ServerLevel) viewer.level(), behind, viewer.getUUID());
+        if (!Voice.playAt(member.id, (ServerLevel) viewer.level(), behind, viewer.getUUID(), LineRole.CALL)) {
+            return member.name + " has no clip " + viewer.getGameProfile().getName() + " hasn't heard.";
+        }
         record(member, viewer.getGameProfile().getName(), List.of("[voice clip]"), 0, Kind.VOICE,
                 "heard their voice right behind them");
         return null;
@@ -215,7 +218,8 @@ public final class SplitCast {
     @Nullable
     private String whisper(ServerPlayer viewer, CastMember member) {
         if (!canWhisper(member)) return member.name + " hasn't consented to chat, or there aren't enough lines learned yet.";
-        String line = ChatStyle.reply(member.lines, random);
+        String line = Speech.line(director, member, viewer, Speech.whisperRole(viewer));
+        if (line == null) return member.name + " has no line " + viewer.getGameProfile().getName() + " hasn't seen.";
         director.sendFakeChat(viewer, member, line);
         record(member, viewer.getGameProfile().getName(), List.of(line), 0, Kind.WHISPER, "a line only they received");
         return null;
@@ -414,7 +418,7 @@ public final class SplitCast {
                 w.seenAt = now;
                 // Half the time, the friend you're staring at says something only you hear.
                 if (!w.spoke && canSpeak(w.member) && random.nextBoolean()) {
-                    w.spoke = Voice.playFromEntity(w.member.id, w.body, w.viewerId);
+                    w.spoke = Voice.playFromEntity(w.member.id, w.body, w.viewerId, LineRole.CALL);
                 }
             }
             if (w.leaving) {
