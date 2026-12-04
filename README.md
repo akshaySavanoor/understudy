@@ -2,7 +2,7 @@
 
 **A Minecraft horror mod that learns your friends, plays them while they're away, and then comes for you.**
 
-Minecraft Java **1.21.1** · **Fabric** · optional **Simple Voice Chat** · version 0.5.0 (alpha)
+Minecraft Java **1.21.1** · **Fabric** · optional **Simple Voice Chat** · version 0.6.0 (alpha)
 
 > You log in to your shared base. *"Sam joined the game."* Sam walks to the farm the way Sam always does,
 > types "ok da" the way Sam always types, adds a few planks to the wall, and logs off.
@@ -67,8 +67,8 @@ Like the popular horror mods, it starts slow and gets worse over in-game days:
 | Stage | When (standard intensity) | What can happen |
 |---|---|---|
 | **Rehearsal** | Days 0–2 of round 1 | Nothing. It only learns. |
-| **Performing** | Days 3–4 | Stand-Ins (Act II) and private scenes (Act III) |
-| **Dangerous** | Day 5 on (later rounds: straight away) | Traps and lures too |
+| **Performing** | Days 3–4 | Stand-Ins (Act II), private scenes (Act III), small wrong things (knocks, footsteps, a friend "leaving the game"), sleepless nights |
+| **Dangerous** | Day 5 on (later rounds: straight away) | Traps, lures, jumpscares, the follower, stolen beds |
 | **Finale** | After enough performances | The hunt (Act IV) |
 
 Each finale ends a **round**:
@@ -79,6 +79,25 @@ Each finale ends a **round**:
 - Win **3 rounds** (`/understudy rounds` changes this) and you get the **true ending, "Closing night"**:
   the last Playbill, and it's **gone for good** on that world. Or turn on `/understudy endless true` and it
   never leaves.
+
+### The tension director: why it never feels random
+It doesn't roll dice on a timer. It paces every player like a horror film, separately:
+
+1. **Quiet.** Nothing happens for a while, long enough to relax.
+2. **Build.** Two to four small wrong things: a knock on your door, footsteps behind you, a chest opening by
+   itself, a whisper, "Sam left the game" while Sam is standing next to you.
+3. **Peak.** One real scare: it's behind you, something follows you, the lights die, a lure, a trap.
+4. **Silence.** A long rest, so the next one lands.
+
+Under the hood every player has a hidden **dread** level. Being **alone, underground, in the dark or out at
+night** raises it; being **with friends, or at home in daylight**, lowers it. High dread makes the build shorter
+and the peak come sooner. A group standing together still gets its turn, just later, and with the scares that
+work on groups (a friend's face slipping, a whisper only you got).
+
+**It picks what fits where you are.** Knocking only happens at your base at night with a door nearby. Lights
+out only where there are torches. Echoes only underground. Traps only when you're alone. It never repeats the
+same scare twice in a row on you, and it holds back while you're fighting real monsters or low on health.
+Each player's own day is different, so everyone ends up with a different story.
 
 ### Act II – Stand-In
 While a friend is **offline** and someone else is on the base:
@@ -104,9 +123,46 @@ Everyone is online, but **only one player** sees or hears each scene:
 | **Evidence** | A block from Sam's palette that exists only on their screen. Click it and it's gone. | Nothing. The real world never changed. |
 | **Voice** | Sam's real voice right behind them | Nothing |
 | **Flicker** | The **real** Sam, standing right there, turns into the faceless form for a moment | Nothing. Sam can swear on Discord it's them; you saw what you saw. |
+| **Mirror** | **You**, standing at one of your usual spots, staring back at you. Then you walk away. | Nothing |
 
 Watch and Voice only run while the real Sam is 96+ blocks away or in another dimension. The music cuts out
 right before most scenes.
+
+### Small wrong things (the build-up)
+Each happens to **one player only**. The friend next to you heard nothing.
+
+| | What happens |
+|---|---|
+| **Footsteps** | Four steps walking up behind you, on whatever you're standing on. Turn around: nothing. |
+| **Knock** | Three slow knocks on your base's door at night. Sometimes the door then swings open (only for you). |
+| **Chest** | A chest in your base opens and closes by itself. |
+| **Torch** | The torches in front of you stutter out and come back. |
+| **"Left the game"** | "Sam left the game", in your chat only, while Sam never left. A while later, "Sam joined the game". |
+| **Rehearsal notes** | A book appears in your inventory: *your* chat lines, the places you stand most (with coordinates), the blocks you build with. "I've been practising you." Once per round. |
+| **Hiss** | A creeper hisses right behind you. There's no creeper. (Dangerous stage) |
+| **Touch** | You flinch as if something hit you. No damage. (Dangerous stage) |
+| **Fake death** | "Sam fell from a high place", in your chat only, while Sam is far away and fine. Sometimes "Sam was slain by *you*". (Dangerous stage) |
+| **Fumble** | Two items on your hotbar swap places. Did you scroll? (Dangerous stage, danger on) |
+| **Whisper, evidence, voice** | The Act III scenes above. |
+
+### Big scares (the peak)
+
+| | What happens |
+|---|---|
+| **Behind you** | It stands right behind you, breathing. Turn around and it's in your face: a scream, darkness, gone. Never any damage. If you never turn around, the Playbill tells you how long it stood there. Once per session. |
+| **The follower** | It walks **your exact path**, a few seconds behind you, sometimes wearing a far-away friend's face. Look at it and it stops. Look away and it's closer. If it reaches you, you feel it. |
+| **Watch, flicker, mirror** | The Act III scenes above. |
+| **Lights out, lures, traps** | Below. |
+
+### Nights
+Some nights you can't sleep (each player at most once a night; in multiplayer that means nobody skips the night):
+
+| | What happens |
+|---|---|
+| **Occupied** | Someone is already in your bed, **wearing your face**. Look away and it's gone, but the bed stays "occupied" all night. |
+| **Monsters** | "You may not rest now; there are monsters nearby." There aren't. Something knocks on the door. |
+| **Wake** | You fall asleep, and wake up a moment later with it standing at the foot of the bed. No more sleep tonight. (Dangerous stage) |
+| **Stolen bed** | While you're far from home at night, your bed disappears. It's in a friend's chest (or another chest nearby), and your respawn point is gone until you put it back. The bed is moved, never deleted. (Dangerous stage, danger on) |
 
 ### Traps and lures (danger on, "Dangerous" stage)
 These only happen to a player who is **alone** (nobody within 48 blocks), so nobody can confirm what they saw,
@@ -185,7 +241,7 @@ it at a suspect up to 32 blocks away. It has a 1-minute cooldown (5 s during the
 3. In the Minecraft Launcher pick the **fabric-loader-1.21.1** profile, press **Play** once, then close the game.
    This creates the `mods` folder.
 4. Put these jars in your `mods` folder:
-   - `understudy-0.5.0+1.21.1.jar`
+   - `understudy-0.6.0+1.21.1.jar`
    - `fabric-api-…+1.21.1.jar`
    - `voicechat-fabric-1.21.1-….jar` (optional, for voice)
 
@@ -246,7 +302,7 @@ but Simple Voice Chat does **not** officially support Essential, so expect no vo
 ## 5. Test it alone (solo)
 
 Cued scares (commands) may target **yourself**, so you can test almost everything with **one account and one
-game window**. Automatic scares never do this; they only target friends.
+game window**. Automatic scares only ever show you yourself in the mirror; everything else uses your friends.
 
 **Setup:** host locally (§4A), join `localhost` in **survival** mode, click **[Join the cast]** and
 **[Allow voice]**, then in the server window type `op YourName` and `understudy intensity creator`. Replace
@@ -275,22 +331,38 @@ never the "no builds nearby" rule, so test them **away from anything you built**
 | ☐ | **4e. Fake diamonds.** Near a cave with a hollow floor, `/understudy cue trap YourName ore` | Diamond ore appears in a nearby wall. Step up to it and the floor gives way. |
 | ☐ | **4f. Lure.** Walk 15–120 blocks from one of your usual spots, then `/understudy cue lure YourName YourName` | "You" call yourself over (a learned line, your voice, or mining noises from that direction). Walk there: "you" crouch-spam and walk off, then an ambush. |
 
-**Part 3: the finale**
+**Part 3: the tension director and the night** (`/understudy dread` shows each player's dread and phase)
 
 | ✔ | Step | What you should see |
 |---|---|---|
-| ☐ | **5. Hunt.** `/understudy danger lethal` (or `hurts`), then `/understudy cue curtain YourName` and walk up to the copy. | "line?", true form, **OFF BOOK**, night, a heartbeat, and you're handed a Spotlight. It chases and hits you. Swords do nothing. Spotlight it 3 times to win: a bow, **CURTAIN**, and the Playbill. |
-| ☐ | **6. Lose on purpose.** `/understudy danger hurts`, cue the curtain again, and let it catch you. | **RECAST**: you become a spectator, your chat says "Nobody can hear you", then **RECAST** on screen and you're put back where you were. `/understudy season` shows rage 1. |
-| ☐ | **7. Story.** `/understudy season` | Round, stage, wins/losses, rage, and how many performances until the next finale. |
-| ☐ | **8. Privacy.** `/understudy forget me`, then `/understudy status` | "You are not in the cast. Nothing about you is recorded." |
+| ☐ | **5a. Footsteps.** `/understudy cue haunt YourName steps` | Steps walking up behind you. |
+| ☐ | **5b. Behind you.** In a dark place: `/understudy cue haunt YourName behind-you`, then turn around. | Breathing behind you. When you turn: a scream, darkness, and its face right in front of yours. |
+| ☐ | **5c. The follower.** Walk 15+ blocks in a straight line, then `/understudy cue haunt YourName follower`. Keep walking and glance back now and then. | Something standing on your path behind you. Every time you look away it's closer. Let it reach you. |
+| ☐ | **5d. Mirror.** `/understudy cue haunt YourName mirror` | You, standing at one of your usual spots, staring at you. |
+| ☐ | **5e. Notes.** `/understudy cue haunt YourName notes` | A book called "Rehearsal notes" in your inventory with your own lines, places and blocks. |
+| ☐ | **5f. Knock and chest.** At your base, at night, near a wooden door and a chest: `/understudy cue haunt YourName knock`, then `... chest` | Three knocks (sometimes the door opens, only for you); the chest lid opens and shuts by itself. |
+| ☐ | **5g. Torch, hiss, touch, fumble.** `/understudy cue haunt YourName torch` (in front of torches), then `hiss`, `touch`, `fumble` | Torches stutter; a creeper hiss behind you; you flinch as if hit (no damage); two hotbar items swap. |
+| ☐ | **5h. Can't sleep.** `/understudy cue bed YourName occupied`, then at night right-click your bed. | "This bed is occupied", and you're lying in it. Look away and it's gone. Try again: still occupied. |
+| ☐ | **5i. Woken up.** Next night: `/understudy cue bed YourName wake`, then sleep. | You wake with a bell and darkness, and it's standing at the foot of the bed. |
+| ☐ | **5j. Stolen bed.** Put a chest 10+ blocks from your bed with free space, sleep once so the bed is your spawn point, then `/understudy cue bed YourName steal`. | Your bed is gone. It's in the chest. The Playbill says where it went. |
+| ☐ | **5k. Automatic.** `/understudy intensity creator`, go alone into a dark cave and just play for 10 minutes. Check `/understudy dread`. | Small things first, then one big scare, then silence. |
+
+**Part 4: the finale**
+
+| ✔ | Step | What you should see |
+|---|---|---|
+| ☐ | **6. Hunt.** `/understudy danger lethal` (or `hurts`), then `/understudy cue curtain YourName` and walk up to the copy. | "line?", true form, **OFF BOOK**, night, a heartbeat, and you're handed a Spotlight. It chases and hits you. Swords do nothing. Spotlight it 3 times to win: a bow, **CURTAIN**, and the Playbill. |
+| ☐ | **7. Lose on purpose.** `/understudy danger hurts`, cue the curtain again, and let it catch you. | **RECAST**: you become a spectator, your chat says "Nobody can hear you", then **RECAST** on screen and you're put back where you were. `/understudy season` shows rage 1. |
+| ☐ | **8. Story.** `/understudy season` | Round, stage, wins/losses, rage, and how many performances until the next finale. |
+| ☐ | **9. Privacy.** `/understudy forget me`, then `/understudy status` | "You are not in the cast. Nothing about you is recorded." |
 
 **When you're done testing**, run `/understudy reset` and `/understudy intensity standard`: test wins and losses
 count toward the real story (3 wins = the true ending).
 
 **What solo mode can't show:**
 - the fake "joined the game" message and tab-list entry (that needs the copied friend to be offline);
-- a wrong Spotlight accusation, the flicker, chest framing, and learned "come here" lines (they need a second
-  real player).
+- a wrong Spotlight accusation, the flicker, chest framing, "left the game", fake deaths and learned "come here"
+  lines (they need a second real player).
 
 ---
 
@@ -309,7 +381,8 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 | ☐ | Alex goes into a cave alone. `/understudy cue lure Alex Sam` | "Sam" calls Alex with Sam's learned line, Sam's voice or mining noises. Alex walks over: Sam beckons and walks off, then an ambush. |
 | ☐ | Alex aims a Spotlight at the **real** Sam. | Sam glows, and Alex hears clapping. |
 | ☐ | Both in survival, together. `/understudy cue curtain Sam` | Two Sams, then the hunt. It switches to Sam's or Alex's face and copies their jumps and crouches. Spotlight it to win. |
-| ☐ | Leave it on `standard` for a normal play session without cues. | Things happen by themselves, slowly, over days. |
+| ☐ | Sam goes 100+ blocks away. `/understudy cue haunt Alex left-game`, then `... fake-death` | Only Alex reads "Sam left the game" / "Sam fell from a high place". Sam is fine and never left. |
+| ☐ | Leave it on `standard` for a normal play session without cues. | Things happen by themselves, slowly, over days. Use `/understudy dread` to see each player's tension. |
 
 ---
 
@@ -331,10 +404,13 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 | Command | What it does |
 |---|---|
 | `/understudy cue standin <name>` | Play `<name>` now. Normally they're offline; cueing yourself or an online friend works without the fake join or tab row. |
-| `/understudy cue scene <viewer> <name> [watch\|whisper\|evidence\|voice\|flicker]` | A private scene of `<name>` for `<viewer>` only. Leave out the kind to pick one that fits. |
+| `/understudy cue scene <viewer> <name> [watch\|whisper\|evidence\|voice\|flicker\|mirror]` | A private scene of `<name>` for `<viewer>` only. Leave out the kind to pick one that fits. |
 | `/understudy cue lure <target> <name>` | `<name>` calls `<target>` over to one of `<name>`'s places, then an ambush |
 | `/understudy cue trap <target> <collapse\|ore\|lightsout\|sealed>` | A trap on `<target>` now |
 | `/understudy cue echo <target>` | Their footsteps follow them for a while |
+| `/understudy cue haunt <target> <scare>` | Any scare the tension director knows, now: `steps`, `knock`, `chest`, `torch`, `whisper`, `evidence`, `voice`, `left-game`, `notes`, `echo`, `hiss`, `touch`, `fake-death`, `fumble`, `watch`, `flicker`, `mirror`, `lights-out`, `behind-you`, `follower`, `lure`, `collapse`, `ore`, `sealed` |
+| `/understudy cue bed <target> <occupied\|monsters\|wake\|steal>` | `steal` takes their bed now. The others happen the next time they try to sleep at night. |
+| `/understudy dread [player]` | Each player's hidden dread (0–100), their phase (quiet, build, peak, silence) and what's next |
 | `/understudy cue curtain <name>` | Run the finale (the hunt) now |
 | `/understudy cue end` | Stop the Stand-In, scene or hunt that's running |
 | `/understudy intensity subtle\|standard\|creator` | How soon and how often everything happens |
@@ -350,7 +426,8 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 
 ## 8. Intensity, danger and timing
 
-Every 30 seconds it may start one thing if its cooldown has passed and a random roll succeeds.
+Stand-Ins (playing an offline friend) are checked every 30 seconds. Everything that happens to one player is
+paced by that player's tension (see "The tension director" in §1).
 
 | | `subtle` | `standard` (default) | `creator` |
 |---|---|---|---|
@@ -358,20 +435,26 @@ Every 30 seconds it may start one thing if its cooldown has passed and a random 
 | Rehearsal days (round 1) | 5 | 3 | 0 |
 | Days before traps (round 1) | 8 | 5 | 0 |
 | Stand-In cooldown / chance | 2 h / 1.5% | 40 min / 4% | 5 min / 25% |
-| Scene cooldown / chance | 45 min / 3% | 15 min / 8% | 2 min / 35% |
-| Trap/lure cooldown per player / chance | 45 min / 4% | 20 min / 8% | 3 min / 35% |
+| Quiet before small things start (per player) | 15 min | 7 min | 40 s |
+| Time between small things | ~2.5 min | ~1.5 min | ~20 s |
+| Silence after a big scare | 25 min | 12 min | 1 min |
+| How fast dread rises | slow | normal | 3× |
+| Minimum gap between traps/lures per player | 45 min | 20 min | 3 min |
+| Chance of a sleepless night | 15% | 30% | 85% |
+| Chance a bed is stolen in a night | 5% | 12% | 50% |
 | Dangerous traps per player per session | 1 | 1 | 3 |
 | Play time before anything can hurt you | 90 min | 60 min | 5 min |
 | Finale after | 12 performances | 7 performances | 3 performances |
 
-**Rage** (0–3) shortens every cooldown by 20% per level and makes traps more likely. Hunts get harder each round:
+**Rage** (0–3) shortens every cooldown and silence by 20% per level, makes dread rise faster and sleepless nights
+more likely. Hunts get harder each round:
 more damage, more speed.
 
 **Danger:**
 
 | Setting | Traps | Finale |
 |---|---|---|
-| `off` | None (creepy only, like v0.4) | A bow and the Curtain |
+| `off` | None (creepy only: no traps, lures, fumbles or stolen beds; jumpscares and sleepless nights still happen) | A bow and the Curtain |
 | `hurts` | Hurt, but never below one heart | The hunt; being caught = recast, never death |
 | `lethal` (default) | Can kill from round 2 or when angry | The hunt can kill (then you're recast) |
 
@@ -437,6 +520,11 @@ For the scariest games, use Simple Voice Chat's proximity voice instead of Disco
   - natural blocks broken or placed by traps (never near builds or spawn);
   - items moved (never deleted) between two players' chests;
   - doors opened at night;
+  - "left the game" and death messages shown to one player only;
+  - a player's bed moved into a chest at night (never deleted; their respawn point is lost until they put it back);
+  - two items swapped on a player's hotbar;
+  - a book of a player's **own** learned lines, places and blocks, given only to that player;
+  - sleep refused on some nights, or a sleeping player woken up;
   - during the hunt: time set to night, and recast players' chat hidden until it ends.
 - **Known tells:** `/list` and the server player count show the real number of players, and recombined chat
   doesn't always make sense.
@@ -457,7 +545,10 @@ For the scariest games, use Simple Voice Chat's proximity voice instead of Disco
 | **Sealed says "no narrow tunnel behind…"** | Walk at least 10 blocks along a narrow tunnel (not a big cave room) first, then cue it within 20 seconds. |
 | **Lure says "no place … 30-120 blocks"** | The friend being imitated must have walked around in this dimension; cued lures accept 12–120 blocks. |
 | **The finale just bowed instead of hunting** | Danger is `off`, the server is on Peaceful, or everyone nearby was in creative/spectator. Be in survival. |
-| **Nothing scary happens on its own** | Check `/understudy season`: in round 1 it rehearses for a few in-game days first (0 on `creator`). Traps also need the player to be alone and to have played long enough. |
+| **Nothing scary happens on its own** | Check `/understudy season`: in round 1 it rehearses for a few in-game days first (0 on `creator`). Then run `/understudy dread`: it shows each player's phase and when the next thing is due. Traps also need the player to be alone and to have played long enough. |
+| **Can't sleep / the night never skips** | That's a sleepless night: one player who can't sleep means the night isn't skipped. It's at most once per player per night. Turn it down with `/understudy intensity subtle`. |
+| **My bed is gone** | Check the chests near your friends' bases and near your bed. The Playbill says where it went. |
+| **`cue bed … steal` says "no chest with room"** | It never deletes a bed. Put a chest with a free slot within 24 blocks of the bed (6+ blocks away), or at a friend's build site. |
 | **Stuck in spectator after a hunt** | Rejoin; recast players are restored on join. Or use `/gamemode survival`. |
 | **No voice at all** | Everyone needs Simple Voice Chat. On Aternos set `port = -1`. On your own PC, allow Java through the firewall. Run `/understudy status` to check the clip count. |
 | **"Unknown or incomplete command"** | Stage-manager commands need operator: `op YourName` in the server window. |
@@ -470,7 +561,7 @@ For the scariest games, use Simple Voice Chat's proximity voice instead of Disco
 
 **Build** (needs JDK 21):
 ```bash
-./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.5.0+1.21.1.jar
+./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.6.0+1.21.1.jar
 ./gradlew test           # tests only
 ./gradlew runServer      # dev server in ./run (set online-mode=false in run/server.properties to test offline)
 ./gradlew runClient --args="--username Sam"   # dev client; open a second one as another name
@@ -485,7 +576,13 @@ against Voice Chat API 2.5.0, which newer versions stay compatible with.
 | Path | What's there |
 |---|---|
 | `src/main/java/dev/understudy/UnderstudyMod.java` | Entry point: registration and event wiring |
-| `director/Director.java` | Learning, the Stand-In, stages, haunts, the finale and rounds, damage rules, the Spotlight |
+| `director/Director.java` | Learning, the Stand-In, stages, the finale and rounds, damage rules, the Spotlight, wiring |
+| `director/Tension.java` | The tension director: senses each player, picks the scare that fits, runs it |
+| `director/Dread.java` | Per-player dread and pacing (quiet → build → peak → silence); no Minecraft types, fully tested |
+| `director/Scare.java` / `Situation.java` | Every scare, when it fits (weights by place, stage, danger), and the moment it reads |
+| `director/Nightmares.java` | Small per-player scares: steps, knock, chest, torch, hiss, touch, left the game, fake death, fumble, notes |
+| `director/Apparitions.java` | Behind you (jumpscare) and the follower |
+| `director/Insomnia.java` | Sleepless nights, the body in your bed, waking up, stolen beds |
 | `director/SplitCast.java` | Act III private scenes, including the flicker |
 | `director/Traps.java` | Collapse, fake ore, lights out, sealed in; fairness rules and fall protection |
 | `director/Lure.java` | Learned-call lures, the beckoning figure, the ambush runner |
@@ -501,7 +598,7 @@ against Voice Chat API 2.5.0, which newer versions stay compatible with.
 | `voice/` | Voice clip store and the optional Simple Voice Chat plugin (`voice/svc`) |
 | `mixin/` | Tab-list packet accessor; learning from real block placements |
 | `src/client/java/…` | Renderer (real skin or true form) and fake chat display |
-| `src/test/java/…` | JUnit tests: chat style, voice store, save data, seasons, call learning, chest framing |
+| `src/test/java/…` | JUnit tests: chat style, voice store, save data, seasons, call learning, chest framing, dread pacing, scare rules |
 
 **Release checklist:**
 1. `./gradlew build` passes, including the tests.

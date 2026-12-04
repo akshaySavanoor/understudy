@@ -65,7 +65,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 /**
  * Runs the show: learns from consenting players, decides when the Understudy goes on stage,
@@ -89,6 +88,10 @@ public class Director {
     private final Traps traps = new Traps(this);
     private final Ambience ambience = new Ambience(this);
     private final CallLearner callLearner = new CallLearner();
+    private final Nightmares nightmares = new Nightmares(this);
+    private final Apparitions apparitions = new Apparitions(this);
+    private final Insomnia insomnia = new Insomnia(this);
+    private final Tension tension = new Tension(this);
     @Nullable private Lure lure;
     private final Map<UUID, ArrayDeque<TrailPoint>> trails = new HashMap<>();
 
@@ -128,6 +131,33 @@ public class Director {
 
     Traps traps() {
         return traps;
+    }
+
+    Ambience ambience() {
+        return ambience;
+    }
+
+    Nightmares nightmares() {
+        return nightmares;
+    }
+
+    Apparitions apparitions() {
+        return apparitions;
+    }
+
+    Insomnia insomnia() {
+        return insomnia;
+    }
+
+    /** The story is running on this world: enabled, and not past the true ending. */
+    boolean running() {
+        return data.enabled && !data.season.ended;
+    }
+
+    /** True if {@code id} is already in the middle of something (a lure, a scene, an echo, something behind them). */
+    boolean involved(UUID id) {
+        return (lure != null && lure.targetId.equals(id)) || splitCast.involves(id) || ambience.targets(id)
+                || apparitions.involves(id);
     }
 
     List<TrailPoint> trail(UUID player) {
@@ -170,7 +200,8 @@ public class Director {
     }
 
     private boolean busy() {
-        return show != null || splitCast.active() || lure != null || traps.busy() || ambience.busy();
+        return show != null || splitCast.active() || lure != null || traps.busy() || ambience.busy()
+                || apparitions.busy() || insomnia.busy();
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -178,7 +209,7 @@ public class Director {
     public void tick() {
         ticks++;
         runScheduled();
-        boolean running = data.enabled && !data.season.ended;
+        boolean running = running();
         Voice.setEnabled(running);
         if (ticks % 20 == 0) Voice.CLIPS.sweep();
         if (ticks % 6000 == 0) Voice.CLIPS.save(voiceDir());
@@ -191,20 +222,18 @@ public class Director {
         if (ticks % 20 == 0) learnCalls();
         traps.tick();
         ambience.tick();
+        apparitions.tick();
+        insomnia.tick();
         if (lure != null && !lure.tick()) lure = null;
         if (show != null) {
             tickShow(show);
             return;
         }
         splitCast.tick();
-        if (ticks % CONSIDER_EVERY == 0 && !busy()) {
-            Season.Stage stage = stage();
-            if (stage != Season.Stage.REHEARSAL) {
-                considerStandIn();
-                if (show == null) splitCast.consider();
-            }
-            if (!busy() && stage == Season.Stage.DANGEROUS && danger() != Danger.OFF) considerHaunt();
-        }
+        // Stand-Ins play absent friends for the whole server, so they keep their own clock.
+        if (ticks % CONSIDER_EVERY == 0 && !busy() && stage() != Season.Stage.REHEARSAL) considerStandIn();
+        // Everything that happens to one player is paced by their own tension.
+        if (show == null) tension.tick();
     }
 
     private void stopEverything(String why) {
@@ -213,6 +242,8 @@ public class Director {
         if (lure != null) lure.finish(why);
         lure = null;
         traps.end();
+        apparitions.end("cut");
+        insomnia.end();
     }
 
     public void shutdown() {
@@ -285,6 +316,9 @@ public class Director {
         splitCast.onPlayerLeft(id);
         traps.onPlayerLeft(id);
         ambience.onPlayerLeft(id);
+        apparitions.onPlayerLeft(id);
+        insomnia.onPlayerLeft(id);
+        tension.onPlayerLeft(id);
         trails.remove(id);
         if (lure != null && lure.targetId.equals(id)) {
             lure.finish("they left");
@@ -392,6 +426,14 @@ public class Director {
     }
 
     public void onStandInTouched(UnderstudyEntity body) {
+        if (apparitions.owns(body)) {
+            apparitions.onTouched(body);
+            return;
+        }
+        if (insomnia.owns(body)) {
+            insomnia.dismiss(body);
+            return;
+        }
         if (lure != null && lure.owns(body)) {
             lure.onTouched(body);
             return;
@@ -865,6 +907,8 @@ public class Director {
         data.usedLures.clear();
         data.lastPerformanceMillis = 0;
         data.lastSceneMillis = 0;
+        tension.reset();
+        insomnia.reset();
         data.setDirty();
     }
 
@@ -882,9 +926,20 @@ public class Director {
         }
         if (lure != null && lure.owns(body)) {
             lure.onSpotlight(body);
+            tension.rest(accuser.getUUID());
+            return;
+        }
+        if (apparitions.owns(body)) {
+            apparitions.onSpotlight(body);
+            tension.rest(accuser.getUUID());
+            return;
+        }
+        if (insomnia.owns(body)) {
+            insomnia.dismiss(body);
             return;
         }
         splitCast.onSpotlight(accuser, body);
+        tension.rest(accuser.getUUID());
     }
 
     /** Wrong accusation: the real friend glows, the accuser hears applause, and the Understudy comes back sooner. */
@@ -900,7 +955,7 @@ public class Director {
         }
         // Standing ovation: it comes back sooner. (Doesn't count as a performance toward the finale.)
         data.lastPerformanceMillis = Math.min(data.lastPerformanceMillis, System.currentTimeMillis() - data.intensity.cooldownMillis / 2);
-        data.lastSceneMillis = Math.min(data.lastSceneMillis, System.currentTimeMillis() - data.intensity.sceneCooldownMillis / 2);
+        tension.applause();
         CastMember accusedMember = data.cast.get(accused.getUUID());
         if (accusedMember != null && accusedMember.isCast()) {
             String accuserName = accuser.getGameProfile().getName();
@@ -930,40 +985,6 @@ public class Director {
     }
 
     // ---------------------------------------------------------------- haunts (traps, lures, echoes)
-
-    /** Every 30 s once traps are unlocked: maybe one thing happens to one player who is alone. */
-    private void considerHaunt() {
-        List<ServerPlayer> candidates = server.getPlayerList().getPlayers().stream().filter(traps::canHaunt).toList();
-        if (candidates.isEmpty()) return;
-        double chance = data.intensity.hauntChance * (1 + 0.5 * data.season.rage);
-        if (random.nextDouble() > chance) return;
-        ServerPlayer target = candidates.get(random.nextInt(candidates.size()));
-        boolean under = Stagecraft.underground(target);
-        boolean budget = traps.dangerousBudgetLeft(target);
-        boolean lethal = lethalTraps();
-        List<Supplier<String>> options = new ArrayList<>();
-        addOption(options, 3, () -> startLure(target, null, false));
-        if (budget && under) addOption(options, 2, () -> traps.bait(target, lethal, false, null));
-        if (budget) addOption(options, 1, () -> traps.collapse(target, lethal, false));
-        if (under) addOption(options, 2, () -> {
-            String e = traps.seal(target, false);
-            if (e == null) traps.lightsOut(target);
-            return e;
-        });
-        if (under || target.level().isNight()) addOption(options, 1, () -> traps.lightsOut(target));
-        if (under) addOption(options, 1, () -> ambience.echo(target, false));
-        Collections.shuffle(options, new java.util.Random(random.nextLong()));
-        for (Supplier<String> option : options) {
-            if (option.get() == null) {
-                traps.markHaunted(target.getUUID());
-                return;
-            }
-        }
-    }
-
-    private static void addOption(List<Supplier<String>> options, int weight, Supplier<String> option) {
-        for (int i = 0; i < weight; i++) options.add(option);
-    }
 
     /**
      * Lures {@code target} with a friend's call. With no member given, picks a cast member whose real self is far away.
@@ -1009,6 +1030,55 @@ public class Director {
     @Nullable
     public String cueEcho(ServerPlayer target) {
         return ambience.echo(target, true);
+    }
+
+    // ---------------------------------------------------------------- the tension director and the night
+
+    /** Every scare the tension director knows, by id (for /understudy cue haunt). */
+    public static List<String> scareIds() {
+        return java.util.Arrays.stream(Scare.values()).map(Scare::id).toList();
+    }
+
+    public static List<String> bedIds() {
+        return java.util.Arrays.stream(Insomnia.Kind.values()).map(Insomnia.Kind::id).toList();
+    }
+
+    /** Stage-manager cue: one scare, now. */
+    @Nullable
+    public String cueScare(ServerPlayer target, String id) {
+        Scare scare;
+        try {
+            scare = Scare.parse(id);
+        } catch (IllegalArgumentException e) {
+            return "Unknown scare. Use one of: " + String.join(", ", scareIds());
+        }
+        if (scare.needsDanger && danger() == Danger.OFF) return "Danger is off (/understudy danger hurts|lethal), or the server is on peaceful.";
+        return tension.run(scare, target, true);
+    }
+
+    /** Stage-manager cue for the night: steal their bed now, or arm what happens the next time they try to sleep. */
+    @Nullable
+    public String cueBed(ServerPlayer target, String id) {
+        Insomnia.Kind kind;
+        try {
+            kind = Insomnia.Kind.valueOf(id.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return "Use occupied, monsters, wake or steal.";
+        }
+        if (kind == Insomnia.Kind.STEAL) return insomnia.steal(target, true);
+        insomnia.arm(target, kind);
+        return null;
+    }
+
+    public String describeTension(ServerPlayer player) {
+        return tension.describe(player);
+    }
+
+    /** Fabric's sleep check. @return a reason they can't sleep, or null to let vanilla decide */
+    @Nullable
+    public net.minecraft.world.entity.player.Player.BedSleepingProblem allowSleep(ServerPlayer player, BlockPos head) {
+        if (!running()) return null;
+        return insomnia.allowSleep(player, head);
     }
 
     /** The member's most-used block that is safe to place (or fake), or null if they haven't built anything. */

@@ -40,6 +40,7 @@ class DataTest {
         CastMember m = new CastMember(UUID.randomUUID(), "Sam");
         m.habitsConsent = true;
         m.playTicks = 72_000;
+        m.notesRound = 2;
         assertTrue(m.addCallLine("bro come"));
         assertFalse(m.addCallLine("bro come"), "no duplicates");
         for (int i = 0; i < 40; i++) m.addCallLine("call " + i);
@@ -47,6 +48,7 @@ class DataTest {
 
         CastMember copy = CastMember.load(m.save());
         assertEquals(72_000, copy.playTicks);
+        assertEquals(2, copy.notesRound);
         assertEquals(m.callLines, copy.callLines);
 
         copy.forgetLearned();

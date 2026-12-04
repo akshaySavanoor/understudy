@@ -72,14 +72,21 @@ final class Mischief {
 
     @Nullable
     private static BlockPos findContainer(ServerLevel level, BlockPos around, RandomSource random) {
+        return findContainer(level, around, CHEST_RANGE, false, random);
+    }
+
+    /** A chest or barrel (or only chests) within {@code range}, in chunks that are already loaded. */
+    @Nullable
+    static BlockPos findContainer(ServerLevel level, BlockPos around, double range, boolean chestsOnly, RandomSource random) {
         List<BlockPos> found = new ArrayList<>();
-        int r = (int) CHEST_RANGE;
+        int r = (int) Math.ceil(range);
         for (int cx = SectionPos.blockToSectionCoord(around.getX() - r); cx <= SectionPos.blockToSectionCoord(around.getX() + r); cx++) {
             for (int cz = SectionPos.blockToSectionCoord(around.getZ() - r); cz <= SectionPos.blockToSectionCoord(around.getZ() + r); cz++) {
                 LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
                 if (chunk == null) continue;
                 for (BlockEntity be : chunk.getBlockEntities().values()) {
-                    if ((be instanceof ChestBlockEntity || be instanceof BarrelBlockEntity) && be.getBlockPos().closerThan(around, CHEST_RANGE)) {
+                    boolean fits = be instanceof ChestBlockEntity || (!chestsOnly && be instanceof BarrelBlockEntity);
+                    if (fits && be.getBlockPos().closerThan(around, range)) {
                         found.add(be.getBlockPos());
                     }
                 }

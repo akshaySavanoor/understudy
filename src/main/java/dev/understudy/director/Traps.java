@@ -320,14 +320,7 @@ public final class Traps {
     String lightsOut(ServerPlayer target) {
         ServerLevel level = (ServerLevel) target.level();
         BlockPos c = target.blockPosition();
-        List<BlockPos> lights = new ArrayList<>();
-        for (BlockPos p : BlockPos.betweenClosed(c.offset(-LIGHTS_RADIUS, -8, -LIGHTS_RADIUS), c.offset(LIGHTS_RADIUS, 8, LIGHTS_RADIUS))) {
-            BlockState s = level.getBlockState(p);
-            if (s.is(Blocks.TORCH) || s.is(Blocks.WALL_TORCH) || s.is(Blocks.SOUL_TORCH) || s.is(Blocks.SOUL_WALL_TORCH)
-                    || s.is(Blocks.LANTERN) || s.is(Blocks.SOUL_LANTERN)) {
-                lights.add(p.immutable());
-            }
-        }
+        List<BlockPos> lights = Stagecraft.lightsNear(level, c, LIGHTS_RADIUS);
         if (lights.size() < 2) return "Fewer than 2 torches or lanterns near " + target.getGameProfile().getName() + ".";
         lights.sort(Comparator.comparingDouble((BlockPos p) -> p.distSqr(c)).reversed());
         List<BlockPos> out = lights.subList(0, Math.min(24, lights.size()));

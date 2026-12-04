@@ -39,11 +39,12 @@ import java.util.UUID;
  *   <li>VOICE: a friend's real recorded voice, right behind you, while they're nowhere near (Simple Voice Chat).</li>
  *   <li>FLICKER: the <i>real</i> friend, standing right there, slips into the faceless form for a moment, on your
  *       screen only. They can swear on Discord it's them; you saw what you saw.</li>
+ *   <li>MIRROR: you, standing in the distance, staring back at you. Then you walk away.</li>
  * </ul>
  */
 public final class SplitCast {
     public enum Kind {
-        WATCH, WHISPER, EVIDENCE, VOICE, FLICKER;
+        WATCH, WHISPER, EVIDENCE, VOICE, FLICKER, MIRROR;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -80,6 +81,7 @@ public final class SplitCast {
     }
 
     private static final class Watch {
+        Kind kind = Kind.WATCH;
         final UUID viewerId;
         final String viewerName;
         final CastMember member;
@@ -113,27 +115,13 @@ public final class SplitCast {
         return watch != null || flicker != null;
     }
 
-    // ---------------------------------------------------------------- choosing a scene
-
-    /** Called every 30 seconds when no Stand-In is running. */
-    void consider() {
-        if (active()) return;
-        var data = director.data();
-        List<ServerPlayer> online = director.server().getPlayerList().getPlayers().stream()
-                .filter(p -> !p.isSpectator()).toList();
-        if (online.size() < 2) return;
-        if (System.currentTimeMillis() - data.lastSceneMillis < director.scaled(data.intensity.sceneCooldownMillis)) return;
-        if (random.nextDouble() > data.intensity.sceneChance) return;
-
-        ServerPlayer viewer = online.get(random.nextInt(online.size()));
-        List<CastMember> cast = online.stream()
-                .filter(p -> p != viewer)
-                .map(p -> data.cast.get(p.getUUID()))
-                .filter(m -> m != null && m.isCast())
-                .toList();
-        if (cast.isEmpty()) return;
-        start(viewer, cast.get(random.nextInt(cast.size())), null, false);
+    /** True if {@code id} is watching a scene, or is the real friend in one. */
+    boolean involves(UUID id) {
+        return (watch != null && watch.viewerId.equals(id))
+                || (flicker != null && (flicker.viewerId.equals(id) || flicker.member.id.equals(id)));
     }
+
+    // ---------------------------------------------------------------- choosing a scene
 
     /**
      * Starts a scene for {@code viewer} featuring {@code member}.
@@ -145,8 +133,10 @@ public final class SplitCast {
         if (active()) return "A scene is already running.";
         if (director.isPerforming()) return "A Stand-In is running.";
         if (!member.isCast()) return member.name + " is not in the cast (no consent).";
-        // Automatic scenes never show you to yourself. Cued ones may (solo testing, or a creator's own video).
-        if (member.id.equals(viewer.getUUID()) && !forced) return "The viewer can't be shown themselves.";
+        // Automatic scenes never show you to yourself, except the mirror. Cued ones may (solo testing).
+        boolean self = member.id.equals(viewer.getUUID());
+        if (kind == Kind.MIRROR && !self) return "The mirror only ever shows the viewer to themselves.";
+        if (self && !forced && kind != Kind.MIRROR) return "The viewer can't be shown themselves.";
 
         List<Kind> options = new ArrayList<>();
         if (kind != null) {
@@ -168,9 +158,11 @@ public final class SplitCast {
             case EVIDENCE -> evidence(viewer, member);
             case VOICE -> voiceBehind(viewer, member, forced);
             case FLICKER -> startFlicker(viewer, member);
+            case MIRROR -> startWatch(viewer, member, true);
         };
+        if (error == null && chosen == Kind.MIRROR && watch != null) watch.kind = Kind.MIRROR;
         if (error == null && chosen != Kind.WHISPER && chosen != Kind.EVIDENCE) Stagecraft.stopMusic(viewer);
-        if (error == null && chosen != Kind.WATCH && chosen != Kind.FLICKER) {
+        if (error == null && chosen != Kind.WATCH && chosen != Kind.FLICKER && chosen != Kind.MIRROR) {
             director.data().lastSceneMillis = System.currentTimeMillis();
             director.data().setDirty();
         } else if (error == null) {
@@ -510,7 +502,7 @@ public final class SplitCast {
             ServerPlayer viewer = director.server().getPlayerList().getPlayer(w.viewerId);
             if (viewer != null) viewer.connection.send(new net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket(List.of(w.member.id)));
         }
-        record(w.member, w.viewerName, w.spoke ? List.of("[voice clip]") : List.of(), 0, Kind.WATCH,
+        record(w.member, w.viewerName, w.spoke ? List.of("[voice clip]") : List.of(), 0, w.kind,
                 (w.seenAt >= 0 ? "was seen, " : "") + outcome);
     }
 

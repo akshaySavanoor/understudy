@@ -81,6 +81,36 @@ public final class Stagecraft {
         player.connection.send(new ClientboundStopSoundPacket(null, SoundSource.MUSIC));
     }
 
+    /** Torches and lanterns: the lights the Understudy can put out (on one screen). */
+    static boolean isLight(BlockState s) {
+        return s.is(Blocks.TORCH) || s.is(Blocks.WALL_TORCH) || s.is(Blocks.SOUL_TORCH) || s.is(Blocks.SOUL_WALL_TORCH)
+                || s.is(Blocks.LANTERN) || s.is(Blocks.SOUL_LANTERN);
+    }
+
+    /** Every torch or lantern within {@code radius} (and 8 blocks up or down). */
+    static java.util.List<BlockPos> lightsNear(Level level, BlockPos center, int radius) {
+        java.util.List<BlockPos> lights = new java.util.ArrayList<>();
+        for (BlockPos p : BlockPos.betweenClosed(center.offset(-radius, -8, -radius), center.offset(radius, 8, radius))) {
+            if (isLight(level.getBlockState(p))) lights.add(p.immutable());
+        }
+        return lights;
+    }
+
+    /** Their view direction, flattened onto the ground. */
+    static Vec3 flatLook(ServerPlayer player) {
+        Vec3 look = player.getViewVector(1.0F);
+        Vec3 flat = new Vec3(look.x, 0, look.z);
+        return flat.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : flat.normalize();
+    }
+
+    /** The step sound of whatever is underfoot at {@code at}. */
+    static SoundEvent stepSound(Level level, Vec3 at) {
+        BlockPos below = BlockPos.containing(at.x, at.y - 0.2, at.z);
+        BlockState s = level.getBlockState(below);
+        if (s.isAir()) s = level.getBlockState(below.below());
+        return s.isAir() ? net.minecraft.sounds.SoundEvents.STONE_STEP : s.getSoundType().getStepSound();
+    }
+
     /** A point {@code distance} blocks from {@code from} in the direction of {@code to}. */
     static Vec3 toward(Vec3 from, Vec3 to, double distance) {
         Vec3 dir = to.subtract(from);

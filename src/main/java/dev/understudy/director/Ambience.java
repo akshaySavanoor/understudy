@@ -47,6 +47,10 @@ final class Ambience {
         return echo != null;
     }
 
+    boolean targets(UUID id) {
+        return echo != null && echo.targetId.equals(id);
+    }
+
     @Nullable
     String echo(ServerPlayer target, boolean forced) {
         if (echo != null) return "An echo is already playing.";

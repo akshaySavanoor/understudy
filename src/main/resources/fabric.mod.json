@@ -3,7 +3,7 @@
   "id": "understudy",
   "version": "${version}",
   "name": "Understudy",
-  "description": "A horror mod for friend groups. With each player's consent, the Understudy learns how they chat, where they walk, what they build with and (with Simple Voice Chat, if allowed) short clips of their voice - then plays them while they're offline, shows one friend something nobody else sees, lures you into traps, and finally hunts you. All data is saved on your server, in the world folder, and never sent anywhere else. No AI.",
+  "description": "A horror mod for friend groups. With each player's consent, the Understudy learns how they chat, where they walk, what they build with and (with Simple Voice Chat, if allowed) short clips of their voice - then plays them while they're offline, shows one friend something nobody else sees, keeps you from sleeping, lures you into traps, and finally hunts you. A tension director paces every scare to where you are and what you are doing. All data is saved on your server, in the world folder, and never sent anywhere else. No AI.",
   "authors": [
     "Understudy contributors"
   ],

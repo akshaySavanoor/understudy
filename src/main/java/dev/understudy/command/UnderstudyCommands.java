@@ -85,6 +85,22 @@ public final class UnderstudyCommands {
                                         .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                                 director(c).data().cast.values().stream().filter(CastMember::isCast).map(m -> m.name), b))
                                         .executes(UnderstudyCommands::cueLure))))
+                        .then(literal("haunt").then(argument("target", EntityArgument.player())
+                                .then(argument("scare", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(Director.scareIds(), b))
+                                        .executes(c -> result(c, director(c).cueScare(EntityArgument.getPlayer(c, "target"),
+                                                StringArgumentType.getString(c, "scare")), "Cued, only for "
+                                                + EntityArgument.getPlayer(c, "target").getGameProfile().getName() + ".")))))
+                        .then(literal("bed").then(argument("target", EntityArgument.player())
+                                .then(argument("kind", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(Director.bedIds(), b))
+                                        .executes(c -> {
+                                            String kind = StringArgumentType.getString(c, "kind");
+                                            String name = EntityArgument.getPlayer(c, "target").getGameProfile().getName();
+                                            return result(c, director(c).cueBed(EntityArgument.getPlayer(c, "target"), kind),
+                                                    kind.equalsIgnoreCase("steal") ? name + "'s bed is gone. Check the Playbill for where it went."
+                                                            : "The next time " + name + " tries to sleep at night: " + kind + ".");
+                                        }))))
                         .then(literal("echo").then(argument("target", EntityArgument.player())
                                 .executes(c -> result(c, director(c).cueEcho(EntityArgument.getPlayer(c, "target")),
                                         "Their footsteps will follow them for a while."))))
@@ -95,6 +111,18 @@ public final class UnderstudyCommands {
                             return 1;
                         })))
                 .then(literal("playbill").requires(s -> s.hasPermission(2)).executes(UnderstudyCommands::playbill))
+                .then(literal("dread").requires(s -> s.hasPermission(2))
+                        .executes(c -> {
+                            Director d = director(c);
+                            List<String> lines = d.server().getPlayerList().getPlayers().stream().map(d::describeTension).toList();
+                            c.getSource().sendSuccess(() -> Component.literal(lines.isEmpty() ? "Nobody is online." : String.join("\n", lines)), false);
+                            return 1;
+                        })
+                        .then(argument("target", EntityArgument.player()).executes(c -> {
+                            String line = director(c).describeTension(EntityArgument.getPlayer(c, "target"));
+                            c.getSource().sendSuccess(() -> Component.literal(line), false);
+                            return 1;
+                        })))
                 .then(literal("intensity").requires(s -> s.hasPermission(2))
                         .then(argument("level", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
@@ -221,7 +249,7 @@ public final class UnderstudyCommands {
             try {
                 kind = SplitCast.Kind.valueOf(kindId.toUpperCase(java.util.Locale.ROOT));
             } catch (IllegalArgumentException e) {
-                c.getSource().sendFailure(Component.literal("Use watch, whisper, evidence, voice or flicker."));
+                c.getSource().sendFailure(Component.literal("Use watch, whisper, evidence, voice, flicker or mirror."));
                 return 0;
             }
         }

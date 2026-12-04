@@ -1,0 +1,313 @@
+package dev.understudy.director;
+
+import dev.understudy.UnderstudyMod;
+import dev.understudy.data.CastMember;
+import dev.understudy.data.PlaybillEntry;
+import dev.understudy.entity.UnderstudyEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * The two things that are only ever there when you're not looking. Both are visible to one player only.
+ * <ul>
+ *   <li><b>Behind you</b>: it stands right behind you, breathing. Turn around and it's in your face.
+ *       If you never turn around, the Playbill tells you how long it stood there.</li>
+ *   <li><b>The follower</b>: it walks your exact path, a few seconds behind. Look at it and it stops.
+ *       Look away and it's closer. If it reaches you, you feel it.</li>
+ * </ul>
+ */
+final class Apparitions {
+    private static final int BEHIND_MAX_TICKS = 400;
+    private static final int FOLLOW_MAX_TICKS = 1200;
+
+    private final Director director;
+    @Nullable private Apparition current;
+
+    private enum Kind { BEHIND, FOLLOWER }
+
+    private static final class Apparition {
+        final Kind kind;
+        final UUID viewerId;
+        final String viewerName;
+        final ServerLevel level;
+        final UnderstudyEntity body;
+        final long start;
+        @Nullable final String castName;
+        long trailTick;
+        int seenTicks;
+        boolean struck;
+        int hops;
+
+        Apparition(Kind kind, ServerPlayer viewer, UnderstudyEntity body, long start, @Nullable String castName) {
+            this.kind = kind;
+            this.viewerId = viewer.getUUID();
+            this.viewerName = viewer.getGameProfile().getName();
+            this.level = (ServerLevel) viewer.level();
+            this.body = body;
+            this.start = start;
+            this.castName = castName;
+        }
+    }
+
+    Apparitions(Director director) {
+        this.director = director;
+    }
+
+    boolean busy() {
+        return current != null;
+    }
+
+    boolean involves(UUID id) {
+        return current != null && current.viewerId.equals(id);
+    }
+
+    boolean owns(UnderstudyEntity body) {
+        return current != null && current.body == body;
+    }
+
+    // ---------------------------------------------------------------- behind you
+
+    @Nullable
+    String behindYou(ServerPlayer viewer) {
+        if (current != null) return "Something else is already following someone.";
+        ServerLevel level = (ServerLevel) viewer.level();
+        BlockPos spot = spotBehind(level, viewer);
+        if (spot == null) return "No room behind " + viewer.getGameProfile().getName() + ".";
+        UnderstudyEntity body = trueForm(level, viewer);
+        if (body == null) return "Could not create the body.";
+        place(body, spot, viewer);
+        body.setNoAi(true);
+        level.addFreshEntity(body);
+        current = new Apparition(Kind.BEHIND, viewer, body, director.ticks(), null);
+        Stagecraft.stopMusic(viewer);
+        UUID id = viewer.getUUID();
+        director.schedule(30, () -> {
+            ServerPlayer v = director.server().getPlayerList().getPlayer(id);
+            if (v != null && current != null && current.body == body) {
+                Stagecraft.soundFor(v, SoundEvents.PLAYER_BREATH, SoundSource.HOSTILE, body.getEyePosition(), 1.0F, 0.6F);
+            }
+        });
+        return null;
+    }
+
+    @Nullable
+    private static BlockPos spotBehind(ServerLevel level, ServerPlayer viewer) {
+        Vec3 back = Stagecraft.flatLook(viewer).scale(-1);
+        for (double dist : new double[]{1.8, 2.4, 1.4}) {
+            Vec3 at = viewer.position().add(back.scale(dist));
+            for (int dy = 0; dy >= -1; dy--) {
+                BlockPos p = BlockPos.containing(at).above(dy);
+                if (Director.standable(level, p)) return p;
+            }
+            BlockPos up = BlockPos.containing(at).above();
+            if (Director.standable(level, up)) return up;
+        }
+        return null;
+    }
+
+    private void tickBehind(Apparition a, ServerPlayer viewer, long now) {
+        UnderstudyEntity body = a.body;
+        if (a.struck) return;
+        Vec3 toBody = body.getEyePosition().subtract(viewer.getEyePosition());
+        double dot = viewer.getViewVector(1.0F).dot(toBody.normalize());
+        if (dot > 0.8 && viewer.hasLineOfSight(body)) {
+            strike(a, viewer, "turned around. It was right there");
+            return;
+        }
+        // Stay behind them while they move, but never jump into view.
+        if (dot < 0.1 && body.position().distanceTo(viewer.position()) > 4) {
+            BlockPos spot = spotBehind(a.level, viewer);
+            if (spot != null) place(body, spot, viewer);
+        }
+        face(body, viewer);
+        if (now - a.start > BEHIND_MAX_TICKS) {
+            end("stood right behind them for " + (BEHIND_MAX_TICKS / 20) + " seconds. They never turned around");
+        }
+    }
+
+    // ---------------------------------------------------------------- the follower
+
+    @Nullable
+    String follower(ServerPlayer viewer) {
+        if (current != null) return "Something else is already following someone.";
+        ServerLevel level = (ServerLevel) viewer.level();
+        String dim = level.dimension().location().toString();
+        long now = director.ticks();
+        Director.TrailPoint start = null;
+        for (Director.TrailPoint t : director.trail(viewer.getUUID())) {
+            if (!t.dimension().equals(dim) || now - t.tick() < 100) continue;
+            if (t.pos().distanceTo(viewer.position()) >= 14) start = t;   // newest-first: keeps the oldest far one
+        }
+        if (start == null) return viewer.getGameProfile().getName() + " hasn't walked far enough in the last 20 seconds.";
+        BlockPos spot = BlockPos.containing(start.pos());
+        if (!Director.standable(level, spot)) return "Their path behind them isn't solid ground.";
+
+        CastMember face = farFriend(viewer);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        if (body == null) return "Could not create the body.";
+        body.setOnlyVisibleTo(viewer.getUUID());
+        if (face != null) {
+            body.setCast(face.id, face.name);
+        } else {
+            body.setCast(viewer.getUUID(), viewer.getGameProfile().getName());
+            body.revealTrueForm();
+        }
+        body.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), MobSpawnType.COMMAND, null);
+        place(body, spot, viewer);
+        level.addFreshEntity(body);
+        Apparition a = new Apparition(Kind.FOLLOWER, viewer, body, now, face == null ? null : face.name);
+        a.trailTick = start.tick();
+        current = a;
+        return null;
+    }
+
+    /** An online friend whose real self is far away: it can wear their face. */
+    @Nullable
+    private CastMember farFriend(ServerPlayer viewer) {
+        for (ServerPlayer p : director.server().getPlayerList().getPlayers()) {
+            if (p == viewer || p.isSpectator()) continue;
+            if (p.level() == viewer.level() && p.distanceTo(viewer) < 96) continue;
+            CastMember m = director.data().cast.get(p.getUUID());
+            if (m != null && m.isCast()) return m;
+        }
+        return null;
+    }
+
+    private void tickFollower(Apparition a, ServerPlayer viewer, long now) {
+        UnderstudyEntity body = a.body;
+        if (a.struck) return;
+        body.getNavigation().stop();
+        if (now - a.start > FOLLOW_MAX_TICKS) {
+            end("followed their path for a minute" + (a.hops > 0 ? ", " + a.hops + " steps closer" : ""));
+            return;
+        }
+        if (now % 10 != 0) return;
+        Vec3 toBody = body.getEyePosition().subtract(viewer.getEyePosition());
+        boolean seen = viewer.hasLineOfSight(body) && viewer.getViewVector(1.0F).dot(toBody.normalize()) > 0.5;
+        if (seen) {
+            face(body, viewer);
+            a.seenTicks += 10;
+            if (a.seenTicks >= 100) end("was stared at until it stepped out of sight");
+            return;
+        }
+        double d = body.distanceTo(viewer);
+        if (d < 4) {
+            strike(a, viewer, "followed their exact path and caught up");
+            return;
+        }
+        // Unseen: it's a little further along their path.
+        String dim = a.level.dimension().location().toString();
+        Director.TrailPoint next = null;
+        for (Director.TrailPoint t : director.trail(viewer.getUUID())) {
+            if (!t.dimension().equals(dim) || t.tick() <= a.trailTick + 20) continue;
+            next = t;   // newest-first: ends on the oldest point that is newer than where it stands
+        }
+        if (next == null) return;
+        BlockPos spot = BlockPos.containing(next.pos());
+        if (!Director.standable(a.level, spot)) {
+            a.trailTick = next.tick();
+            return;
+        }
+        a.trailTick = next.tick();
+        place(body, spot, viewer);
+        a.hops++;
+        Stagecraft.soundFor(viewer, Stagecraft.stepSound(a.level, body.position()), SoundSource.HOSTILE, body.position(), 0.25F, 0.8F);
+    }
+
+    // ---------------------------------------------------------------- shared
+
+    /** The jumpscare: a scream, darkness, and it's in your face for a moment. Never any damage. */
+    private void strike(Apparition a, ServerPlayer viewer, String outcome) {
+        a.struck = true;
+        UnderstudyEntity body = a.body;
+        Vec3 face = viewer.getEyePosition().add(viewer.getViewVector(1.0F).scale(0.9));
+        body.setNoAi(true);
+        body.moveTo(face.x, face.y - body.getEyeHeight(), face.z, body.getYRot(), 0F);
+        face(body, viewer);
+        Stagecraft.stopMusic(viewer);
+        Stagecraft.soundFor(viewer, SoundEvents.GHAST_SCREAM, SoundSource.HOSTILE, body.getEyePosition(), 1.0F, 0.5F);
+        Stagecraft.soundFor(viewer, SoundEvents.BELL_RESONATE, SoundSource.HOSTILE, body.getEyePosition(), 1.0F, 0.5F);
+        viewer.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 50, 0, false, false));
+        if (a.kind == Kind.FOLLOWER) viewer.connection.send(new ClientboundHurtAnimationPacket(viewer.getId(), 180F));
+        director.schedule(8, () -> end(outcome));
+    }
+
+    private static void place(UnderstudyEntity body, BlockPos spot, ServerPlayer viewer) {
+        Vec3 to = viewer.position().subtract(Vec3.atBottomCenterOf(spot));
+        float yaw = (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90F;
+        body.moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, yaw, 0F);
+        body.setYHeadRot(yaw);
+        body.setYBodyRot(yaw);
+    }
+
+    private static void face(UnderstudyEntity body, ServerPlayer viewer) {
+        Vec3 to = viewer.position().subtract(body.position());
+        float yaw = (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90F;
+        body.setYRot(yaw);
+        body.setYHeadRot(yaw);
+        body.setYBodyRot(yaw);
+    }
+
+    @Nullable
+    private static UnderstudyEntity trueForm(ServerLevel level, ServerPlayer viewer) {
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        if (body == null) return null;
+        body.setOnlyVisibleTo(viewer.getUUID());
+        body.setCast(viewer.getUUID(), viewer.getGameProfile().getName());
+        body.revealTrueForm();
+        return body;
+    }
+
+    void tick() {
+        Apparition a = current;
+        if (a == null) return;
+        ServerPlayer viewer = director.server().getPlayerList().getPlayer(a.viewerId);
+        if (viewer == null || viewer.level() != a.level || a.body.isRemoved() || !viewer.isAlive()) {
+            end("they left");
+            return;
+        }
+        long now = director.ticks();
+        if (a.kind == Kind.BEHIND) tickBehind(a, viewer, now);
+        else tickFollower(a, viewer, now);
+    }
+
+    /** Spotlight on it: gone, with a bell. */
+    void onSpotlight(UnderstudyEntity body) {
+        if (!owns(body)) return;
+        ServerPlayer v = director.server().getPlayerList().getPlayer(current.viewerId);
+        if (v != null) Stagecraft.soundFor(v, SoundEvents.BELL_RESONATE, SoundSource.HOSTILE, body.position(), 1.0F, 0.5F);
+        end("was caught in the spotlight");
+    }
+
+    void onTouched(UnderstudyEntity body) {
+        if (owns(body) && !current.struck) end("vanished when touched");
+    }
+
+    void onPlayerLeft(UUID id) {
+        if (current != null && current.viewerId.equals(id)) end("they left");
+    }
+
+    void end(String outcome) {
+        Apparition a = current;
+        if (a == null) return;
+        current = null;
+        if (!a.body.isRemoved()) a.body.discard();
+        if (outcome.equals("they left") || outcome.equals("cut")) return;
+        String what = a.kind == Kind.BEHIND ? "(behind you)" : "(follower)";
+        director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), a.castName == null ? "nobody" : a.castName,
+                List.of(a.viewerName), List.of(), 0, "only " + a.viewerName + " " + what + ": it " + outcome), false);
+    }
+}

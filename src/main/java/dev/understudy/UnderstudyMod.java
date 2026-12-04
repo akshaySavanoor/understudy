@@ -10,6 +10,7 @@ import net.minecraft.world.item.Item;
 import dev.understudy.net.FakeChatPayload;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -95,6 +96,10 @@ public class UnderstudyMod implements ModInitializer {
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
             if (director != null) director.onRespawn(newPlayer);
         });
+
+        // Some nights, you can't sleep.
+        EntitySleepEvents.ALLOW_SLEEPING.register((player, pos) ->
+                director != null && player instanceof net.minecraft.server.level.ServerPlayer sp ? director.allowSleep(sp, pos) : null);
 
         // Only public chat is learned. /msg, /tell and other commands never reach this event.
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {

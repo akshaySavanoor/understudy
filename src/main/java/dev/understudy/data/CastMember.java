@@ -33,6 +33,8 @@ public class CastMember {
     public long samples;
     /** Ticks this player has spent on the world. Nothing can hurt them before the intensity's minimum. */
     public long playTicks;
+    /** The round in which they last found their "rehearsal notes" (0 = never). */
+    public int notesRound;
     public final List<String> lines = new ArrayList<>();
     /**
      * Lines that actually made a friend walk over (learned by watching, never by understanding the words),
@@ -127,6 +129,7 @@ public class CastMember {
         if (skinSignature != null) tag.putString("skinSig", skinSignature);
         tag.putLong("samples", samples);
         tag.putLong("playTicks", playTicks);
+        tag.putInt("notesRound", notesRound);
 
         ListTag lineTags = new ListTag();
         for (String l : lines) lineTags.add(StringTag.valueOf(l));
@@ -169,6 +172,7 @@ public class CastMember {
         if (tag.contains("skinSig")) m.skinSignature = tag.getString("skinSig");
         m.samples = tag.getLong("samples");
         m.playTicks = tag.getLong("playTicks");
+        m.notesRound = tag.getInt("notesRound");
         for (Tag t : tag.getList("lines", Tag.TAG_STRING)) m.lines.add(t.getAsString());
         for (Tag t : tag.getList("calls", Tag.TAG_STRING)) m.callLines.add(t.getAsString());
         for (Tag t : tag.getList("cells", Tag.TAG_COMPOUND)) {
