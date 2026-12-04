@@ -37,9 +37,6 @@ public class CastMember {
     public boolean consentAsked;
     public boolean chatConsent;
     public boolean habitsConsent;
-    public boolean voiceConsent;
-    /** "/understudy consent voice self": their clips are only ever played back to themselves. */
-    public boolean voiceSelfOnly;
     @Nullable public String skinValue;
     @Nullable public String skinSignature;
     public long samples;
@@ -191,8 +188,6 @@ public class CastMember {
         tag.putBoolean("asked", consentAsked);
         tag.putBoolean("chat", chatConsent);
         tag.putBoolean("habits", habitsConsent);
-        tag.putBoolean("voice", voiceConsent);
-        tag.putBoolean("voiceSelf", voiceSelfOnly);
         if (skinValue != null) tag.putString("skin", skinValue);
         if (skinSignature != null) tag.putString("skinSig", skinSignature);
         tag.putLong("samples", samples);
@@ -255,8 +250,6 @@ public class CastMember {
         m.consentAsked = tag.getBoolean("asked");
         m.chatConsent = tag.getBoolean("chat");
         m.habitsConsent = tag.getBoolean("habits");
-        m.voiceConsent = tag.getBoolean("voice");
-        m.voiceSelfOnly = tag.getBoolean("voiceSelf");
         if (tag.contains("skin")) m.skinValue = tag.getString("skin");
         if (tag.contains("skinSig")) m.skinSignature = tag.getString("skinSig");
         m.samples = tag.getLong("samples");

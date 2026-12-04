@@ -5,7 +5,6 @@ import dev.understudy.data.CastMember;
 import dev.understudy.speech.LineRole;
 import dev.understudy.data.PlaybillEntry;
 import dev.understudy.entity.UnderstudyEntity;
-import dev.understudy.voice.Voice;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.server.level.ServerLevel;
@@ -31,7 +30,7 @@ import java.util.UUID;
  * A friend calls you over. Never the same bait twice, and never a fixed message:
  * <ol>
  *   <li><b>The call</b>: one of the friend's own lines that once really made someone walk over (any language),
- *       or their recorded voice from that direction, plus the sound of someone mining over there.</li>
+ *       plus the sound of someone mining over there.</li>
  *   <li><b>The beckon</b>: as you get close, the friend stands at the spot (only you can see them), crouch-spams
  *       "come here" the way players do, and walks off out of sight.</li>
  *   <li><b>The ambush</b>: diamonds in the wall over a hollow floor, or the way back sealed, the lights going out,
@@ -99,23 +98,17 @@ final class Lure {
         String how;
         Vec3 toward = Stagecraft.toward(target.getEyePosition(), Vec3.atCenterOf(dest), 20);
         Stagecraft.stopMusic(target);
-        String line = random.nextFloat() < 0.7F || !canSpeak(member) ? Speech.line(director, member, target, LineRole.CALL) : null;
+        String line = Speech.line(director, member, target, LineRole.CALL);
         if (line != null) {
             director.sendFakeChat(target, member, line);
             director.data().markLureUsed(target.getUUID(), line);
             how = "\"" + line + "\"";
-        } else if (canSpeak(member) && Voice.playAt(member.id, level, toward, target.getUUID(), LineRole.CALL)) {
-            how = "their voice";
         } else {
             how = "mining noises";
         }
         Lure lure = new Lure(director, target, member, dest, how);
         lure.noise(target);
         return lure;
-    }
-
-    private static boolean canSpeak(CastMember member) {
-        return member.voiceConsent && Voice.hasClips(member.id);
     }
 
     @Nullable

@@ -62,7 +62,6 @@ class ChatLinesTest {
     void ledgerAndTemplatesSurviveNbt_andOldSavesStillLoad() {
         CastMember sam = new CastMember(UUID.randomUUID(), "Sam");
         sam.chatConsent = true;
-        sam.voiceSelfOnly = true;
         sam.addLine("hi all", LineRole.GREETING, Set.of(alex));
         sam.addLine("plain");
         sam.addCallLine("jordan come");
@@ -70,7 +69,6 @@ class ChatLinesTest {
         sam.markPlayed("alex come", Set.of(jordan));
 
         CastMember copy = CastMember.load(sam.save());
-        assertTrue(copy.voiceSelfOnly);
         assertEquals(List.of("hi all", "plain"), copy.lines);
         assertEquals(LineRole.GREETING, copy.lineLedger.get("hi all").role);
         assertTrue(copy.lineLedger.get("hi all").heard.contains(alex));
@@ -81,10 +79,8 @@ class ChatLinesTest {
         var old = sam.save();
         old.remove("lineLedger");
         old.remove("templatePlays");
-        old.remove("voiceSelf");
         CastMember legacy = CastMember.load(old);
         assertEquals(List.of("hi all", "plain"), legacy.lines);
-        assertFalse(legacy.voiceSelfOnly);
         for (ChatLines.Line l : legacy.chatLines()) {
             assertEquals(l.text().equals("jordan come") ? LineRole.CALL : LineRole.GENERAL, l.role());
             assertFalse(l.heardBy(alex));

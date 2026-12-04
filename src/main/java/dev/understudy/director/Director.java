@@ -12,7 +12,6 @@ import dev.understudy.data.UnderstudyData;
 import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.net.FakeChatPayload;
 import dev.understudy.speech.LineRole;
-import dev.understudy.voice.Voice;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -110,14 +109,18 @@ public class Director {
         this.server = server;
         this.data = UnderstudyData.get(server);
         data.playbillListener = programme::onPlaybill;
-        Voice.clearConsent();
-        Voice.CLIPS.load(voiceDir());
-        for (CastMember m : data.cast.values()) Voice.setConsent(m.id, m.isCast() && m.voiceConsent);
+        deleteOldVoiceClips();
     }
 
-    /** {@code <world>/understudy/voice}: the only place voice clips are ever written. */
-    Path voiceDir() {
-        return server.getWorldPath(LevelResource.ROOT).resolve("understudy").resolve("voice");
+    /** Older versions could record voice clips. Voice is gone: any clips left in the world folder are deleted. */
+    private void deleteOldVoiceClips() {
+        Path dir = server.getWorldPath(LevelResource.ROOT).resolve("understudy").resolve("voice");
+        if (!java.nio.file.Files.isDirectory(dir)) return;
+        try (var files = java.nio.file.Files.walk(dir)) {
+            files.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+        } catch (java.io.IOException e) {
+            UnderstudyMod.LOG.warn("Couldn't delete old voice clips in {}", dir, e);
+        }
     }
 
     public UnderstudyData data() {
@@ -237,9 +240,6 @@ public class Director {
         ticks++;
         runScheduled();
         boolean running = running();
-        Voice.setEnabled(running);
-        if (ticks % 20 == 0) Voice.CLIPS.sweep();
-        if (ticks % 6000 == 0) Voice.CLIPS.save(voiceDir());
         if (!running) {
             stopEverything(data.enabled ? "the run is over" : "disabled");
             return;
@@ -278,9 +278,6 @@ public class Director {
     public void shutdown() {
         stopEverything(SERVER_STOPPING);
         scheduled.clear();
-        Voice.CLIPS.save(voiceDir());
-        Voice.CLIPS.clear();
-        Voice.clearConsent();
     }
 
     void schedule(int delayTicks, Runnable task) {
@@ -387,9 +384,7 @@ public class Director {
         }
         Performance s = show;
         if (s == null || s.repliesLeft <= 0 || s.revealed) return;
-        boolean canChat = s.member.chatConsent;
-        boolean canVoice = s.member.voiceConsent && Voice.hasClips(s.member.id);
-        if (!canChat && !canVoice) return;
+        if (!s.member.chatConsent) return;
         if (sender.level() != s.level || sender.distanceTo(s.body) > 128) return;
         String lower = text.toLowerCase(Locale.ROOT);
         boolean addressed = lower.contains(s.member.name.toLowerCase(Locale.ROOT)) || text.contains("?");
@@ -397,11 +392,6 @@ public class Director {
         s.repliesLeft--;
         schedule(50 + random.nextInt(90), () -> {
             if (show != s || s.revealed) return;
-            // Sometimes it answers out loud, in the friend's own recorded voice.
-            if (canVoice && (!canChat || random.nextFloat() < 0.4F) && Voice.playFromEntity(s.member.id, s.body, null, LineRole.ANSWER)) {
-                s.said.add("[voice clip]");
-                return;
-            }
             if (!s.member.chatConsent) return;
             boolean enoughLines = s.member.lines.size() >= data.intensity.minLines;
             String reply = !enoughLines || random.nextDouble() < data.intensity.lineTellChance
@@ -548,13 +538,6 @@ public class Director {
                 .append(button("[Habits only]", "/understudy consent habits", "It can look and move like you, but never speaks as you", ChatFormatting.YELLOW))
                 .append(" ")
                 .append(button("[Decline]", "/understudy consent none", "Never learn from me or play me", ChatFormatting.RED));
-        if (Voice.available()) {
-            msg.append(Component.literal("\nVoice (Simple Voice Chat): it may also keep a few short clips of your voice "
-                            + "to play back. Group calls and whispers are never kept. ").withStyle(ChatFormatting.GRAY))
-                    .append(button("[Allow voice]", "/understudy consent voice on",
-                            "Up to 16 clips of 0.5-4 s, stored only in this world. /understudy consent voice off deletes them",
-                            ChatFormatting.LIGHT_PURPLE));
-        }
         player.sendSystemMessage(msg);
     }
 
@@ -578,7 +561,6 @@ public class Director {
         }
         if (!habits) {
             member.forgetLearned();
-            member.voiceConsent = false;
             if (show != null && show.member == member) endShow("consent withdrawn");
             splitCast.endFor(member);
             if (lure != null && lure.member == member) {
@@ -589,23 +571,7 @@ public class Director {
         } else {
             rememberSkin(player, member);
         }
-        syncVoiceConsent(member);
         data.setDirty();
-    }
-
-    /** Voice is a separate opt-in on top of joining the cast. Turning it off deletes every stored clip. */
-    public boolean setVoiceConsent(ServerPlayer player, boolean voice) {
-        CastMember member = data.member(player.getUUID(), player.getGameProfile().getName());
-        member.voiceConsent = voice && member.isCast();
-        syncVoiceConsent(member);
-        data.setDirty();
-        return member.voiceConsent;
-    }
-
-    private void syncVoiceConsent(CastMember member) {
-        boolean on = member.isCast() && member.voiceConsent;
-        Voice.setConsent(member.id, on);
-        if (!on) Voice.CLIPS.forget(member.id, voiceDir());
     }
 
     public void forget(ServerPlayer player) {
@@ -621,9 +587,7 @@ public class Director {
         member.forgetLearned();
         member.chatConsent = false;
         member.habitsConsent = false;
-        member.voiceConsent = false;
         member.consentAsked = true;
-        syncVoiceConsent(member);
         data.anonymise(member);
         data.setDirty();
     }
@@ -710,8 +674,6 @@ public class Director {
         s.memberOnline = online;
         boolean canTalk = member.chatConsent && member.lines.size() >= data.intensity.minLines;
         s.linesLeft = canTalk ? 1 + random.nextInt(2) : 0;
-        s.voiceLeft = member.voiceConsent && Voice.hasClips(member.id) ? 1 + random.nextInt(2) : 0;
-        s.nextVoiceTick = ticks + 400 + random.nextInt(900);
         s.nextLineTick = ticks + 300 + random.nextInt(500);
         show = s;
         UnderstudyMod.LOG.debug("Stand-in for {} started", member.name);
@@ -835,11 +797,6 @@ public class Director {
             if (nearest != null && !nearest.isSpectator()) s.body.getLookControl().setLookAt(nearest, 30F, 30F);
         }
 
-        if (s.voiceLeft > 0 && ticks >= s.nextVoiceTick) {
-            s.voiceLeft--;
-            s.nextVoiceTick = ticks + 600 + random.nextInt(900);
-            if (Voice.playFromEntity(s.member.id, s.body, null, Speech.standInRole(s))) s.said.add("[voice clip]");
-        }
         if (s.linesLeft > 0 && ticks >= s.nextLineTick) {
             s.linesLeft--;
             s.nextLineTick = ticks + 400 + random.nextInt(800);

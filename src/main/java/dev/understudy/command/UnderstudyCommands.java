@@ -16,7 +16,6 @@ import dev.understudy.data.UnderstudyData;
 import dev.understudy.director.Director;
 import dev.understudy.director.SplitCast;
 import dev.understudy.director.Traps;
-import dev.understudy.voice.Voice;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -51,11 +50,7 @@ public final class UnderstudyCommands {
                 .then(literal("consent")
                         .then(literal("all").executes(c -> consent(c, true, true)))
                         .then(literal("habits").executes(c -> consent(c, false, true)))
-                        .then(literal("none").executes(c -> consent(c, false, false)))
-                        .then(literal("voice")
-                                .then(literal("on").executes(c -> voice(c, true)))
-                                .then(literal("off").executes(c -> voice(c, false)))
-                                .then(literal("self").executes(UnderstudyCommands::voiceSelf))))
+                        .then(literal("none").executes(c -> consent(c, false, false))))
                 .then(literal("forget").then(literal("me").executes(UnderstudyCommands::forget)))
                 .then(literal("cues")
                         .then(literal("on").executes(c -> cues(c, true)))
@@ -214,46 +209,10 @@ public final class UnderstudyCommands {
         return 1;
     }
 
-    private static int voice(CommandContext<CommandSourceStack> c, boolean on) throws CommandSyntaxException {
-        ServerPlayer player = c.getSource().getPlayerOrException();
-        boolean result = director(c).setVoiceConsent(player, on);
-        if (on && result) setVoiceSelfOnly(player, false);
-        String msg;
-        if (on && !result) msg = "Join the cast first (/understudy consent all or habits), then allow voice.";
-        else if (on) msg = (Voice.available() ? "" : "Simple Voice Chat isn't installed on this server, so nothing will be recorded yet. ")
-                + "Voice allowed: the Understudy may keep up to 16 short clips of your proximity voice (never groups or whispers). /understudy consent voice off deletes them.";
-        else msg = "Voice off. All stored clips of your voice were deleted.";
-        c.getSource().sendSuccess(() -> Component.literal(msg), false);
-        return 1;
-    }
-
     private static int cues(CommandContext<CommandSourceStack> c, boolean on) throws CommandSyntaxException {
         director(c).cues().setOptOut(c.getSource().getPlayerOrException().getUUID(), !on);
         c.getSource().sendSuccess(() -> Component.literal(on ? "You may get cues." : "You won't get cues. Nobody else is told."), false);
         return 1;
-    }
-
-    /** Voice on, but their clips are only ever played back to themselves. "/understudy consent voice on" undoes it. */
-    private static int voiceSelf(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
-        ServerPlayer player = c.getSource().getPlayerOrException();
-        if (!director(c).setVoiceConsent(player, true)) {
-            c.getSource().sendFailure(Component.literal("Join the cast first (/understudy consent all or habits), then allow voice."));
-            return 0;
-        }
-        setVoiceSelfOnly(player, true);
-        c.getSource().sendSuccess(() -> Component.literal((Voice.available() ? "" : "Simple Voice Chat isn't installed on this server, so nothing will be recorded yet. ")
-                + "Voice allowed, for your ears only: clips of your voice are only ever played back to you. "
-                + "/understudy consent voice on shares them with the story, off deletes them."), false);
-        return 1;
-    }
-
-    private static void setVoiceSelfOnly(ServerPlayer player, boolean selfOnly) {
-        Director d = UnderstudyMod.director();
-        if (d == null) return;
-        CastMember m = d.data().member(player.getUUID(), player.getGameProfile().getName());
-        m.voiceSelfOnly = selfOnly;
-        Voice.setSelfOnly(m.id, selfOnly);
-        d.data().setDirty();
     }
 
     private static int forget(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
@@ -272,9 +231,9 @@ public final class UnderstudyCommands {
         }
         int cells = m.cells.values().stream().mapToInt(java.util.Map::size).sum();
         c.getSource().sendSuccess(() -> Component.literal(String.format(
-                "In the cast (chat: %s, voice: %s). Stored about you: %d chat lines, %d places, %d block types, %d build sites, %d movement samples, %d voice clips.",
-                m.chatConsent ? "yes" : "no", m.voiceConsent ? "yes" : "no", m.lines.size(), cells, m.palette.size(),
-                m.buildSites.size(), m.samples, Voice.CLIPS.clipCount(m.id))), false);
+                "In the cast (chat: %s). Stored about you: %d chat lines, %d places, %d block types, %d build sites, %d movement samples.",
+                m.chatConsent ? "yes" : "no", m.lines.size(), cells, m.palette.size(),
+                m.buildSites.size(), m.samples)), false);
         return 1;
     }
 
@@ -309,7 +268,7 @@ public final class UnderstudyCommands {
             try {
                 kind = SplitCast.Kind.valueOf(kindId.toUpperCase(java.util.Locale.ROOT));
             } catch (IllegalArgumentException e) {
-                c.getSource().sendFailure(Component.literal("Use watch, whisper, evidence, voice, flicker or mirror."));
+                c.getSource().sendFailure(Component.literal("Use watch, whisper, evidence, flicker or mirror."));
                 return 0;
             }
         }

@@ -3,7 +3,7 @@ package dev.understudy.speech;
 import java.util.Locale;
 
 /**
- * What a learned chat line or voice clip was <i>for</i>, judged only from what was happening when it was said
+ * What a learned chat line was <i>for</i>, judged only from what was happening when it was said
  * (never from the words, so it works in any language or slang).
  */
 public enum LineRole {

@@ -4,7 +4,6 @@ import dev.understudy.data.CastMember;
 import dev.understudy.data.Intensity;
 import dev.understudy.data.Season;
 import dev.understudy.data.UnderstudyData;
-import dev.understudy.voice.Voice;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -142,7 +141,6 @@ final class Tension {
             if (m.chatConsent && m.lines.size() >= data.intensity.minLines) s.friendWithLines = true;
             if (!m.palette.isEmpty() && Director.topSafeBlock(m, level) != null) s.friendWithPalette = true;
             if (far) s.friendFar = true;
-            if (far && m.voiceConsent && Voice.hasClips(m.id)) s.friendVoiceFar = true;
             if (real != null && !real.isSpectator()) {
                 s.friendOnline = true;
                 if (real.level() != level || real.distanceTo(p) > 64) s.friendOnlineFar = true;
@@ -192,7 +190,6 @@ final class Tension {
             case FUMBLE -> n.fumble(p);
             case WHISPER -> scene(p, SplitCast.Kind.WHISPER, forced);
             case EVIDENCE -> scene(p, SplitCast.Kind.EVIDENCE, forced);
-            case VOICE -> scene(p, SplitCast.Kind.VOICE, forced);
             case WATCH -> scene(p, SplitCast.Kind.WATCH, forced);
             case SPLIT -> director.contradictions().split(p);
             case ADVANCEMENT -> director.contradictions().falseAdvancement(p);

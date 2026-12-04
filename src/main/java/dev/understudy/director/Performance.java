@@ -23,8 +23,6 @@ final class Performance {
     final Set<String> witnesses = new LinkedHashSet<>();
     final List<String> said = new ArrayList<>();
     int linesLeft;
-    int voiceLeft;
-    long nextVoiceTick;
     long nextLineTick;
     int repliesLeft = 3;
     long nextRouteTick;

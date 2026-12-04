@@ -42,8 +42,6 @@ final class Situation {
     boolean friendWithPalette;
     /** Another cast member whose real self is offline, in another dimension, or far away. */
     boolean friendFar;
-    /** ...and who has voice clips. */
-    boolean friendVoiceFar;
     /** The real friend is online, 6-48 blocks away, in the same dimension. */
     boolean friendVisible;
     /** A cast friend is online. */

@@ -5,7 +5,6 @@ import dev.understudy.data.CastMember;
 import dev.understudy.speech.LineRole;
 import dev.understudy.data.PlaybillEntry;
 import dev.understudy.entity.UnderstudyEntity;
-import dev.understudy.voice.Voice;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
@@ -37,7 +36,6 @@ import java.util.UUID;
  *       Only runs while the real friend is far away (or in another dimension), so they can't be seen together.</li>
  *   <li>WHISPER: a chat line "from" a friend that only you receive.</li>
  *   <li>EVIDENCE: a block from a friend's palette that only exists on your screen. Touch it and it's gone.</li>
- *   <li>VOICE: a friend's real recorded voice, right behind you, while they're nowhere near (Simple Voice Chat).</li>
  *   <li>FLICKER: the <i>real</i> friend, standing right there, slips into the faceless form for a moment, on your
  *       screen only. They can swear on Discord it's them; you saw what you saw.</li>
  *   <li>MIRROR: you, standing in the distance, staring back at you. Then you walk away.</li>
@@ -45,7 +43,7 @@ import java.util.UUID;
  */
 public final class SplitCast {
     public enum Kind {
-        WATCH, WHISPER, EVIDENCE, VOICE, FLICKER, MIRROR;
+        WATCH, WHISPER, EVIDENCE, FLICKER, MIRROR;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -92,7 +90,6 @@ public final class SplitCast {
         final UnderstudyEntity body;
         final long startTick;
         long seenAt = -1;
-        boolean spoke;
         /** The member was offline, so the viewer got an unlisted tab entry just to resolve the skin. */
         boolean hiddenRow;
         boolean revealed;
@@ -148,7 +145,6 @@ public final class SplitCast {
             if (realOneFarAway(member, viewer)) options.add(Kind.WATCH);
             if (canWhisper(member)) options.add(Kind.WHISPER);
             if (Director.topSafeBlock(member, (ServerLevel) viewer.level()) != null) options.add(Kind.EVIDENCE);
-            if (realOneFarAway(member, viewer) && canSpeak(member)) options.add(Kind.VOICE);
             if (canFlicker(member, viewer) && random.nextBoolean()) options.add(Kind.FLICKER);
         }
         if (options.isEmpty()) return "Nothing fits right now: " + member.name + " is too close to " + viewer.getGameProfile().getName()
@@ -159,7 +155,6 @@ public final class SplitCast {
             case WATCH -> startWatch(viewer, member, forced);
             case WHISPER -> whisper(viewer, member);
             case EVIDENCE -> evidence(viewer, member);
-            case VOICE -> voiceBehind(viewer, member, forced);
             case FLICKER -> startFlicker(viewer, member);
             case MIRROR -> startWatch(viewer, member, true);
         };
@@ -190,27 +185,6 @@ public final class SplitCast {
 
     private boolean canWhisper(CastMember member) {
         return member.chatConsent && member.lines.size() >= director.data().intensity.minLines;
-    }
-
-    private static boolean canSpeak(CastMember member) {
-        return member.voiceConsent && Voice.hasClips(member.id);
-    }
-
-    // ---------------------------------------------------------------- VOICE
-
-    @Nullable
-    private String voiceBehind(ServerPlayer viewer, CastMember member, boolean forced) {
-        if (!Voice.available()) return "Simple Voice Chat isn't installed on this server.";
-        if (!canSpeak(member)) return member.name + " hasn't allowed voice, or no clips are recorded yet (they need to talk in proximity chat).";
-        if (!forced && !realOneFarAway(member, viewer)) return "The real " + member.name + " is too close.";
-        Vec3 look = viewer.getViewVector(1.0F);
-        Vec3 behind = viewer.getEyePosition().subtract(look.x * 6, 0, look.z * 6);
-        if (!Voice.playAt(member.id, (ServerLevel) viewer.level(), behind, viewer.getUUID(), LineRole.CALL)) {
-            return member.name + " has no clip " + viewer.getGameProfile().getName() + " hasn't heard.";
-        }
-        record(member, viewer.getGameProfile().getName(), List.of("[voice clip]"), 0, Kind.VOICE,
-                "heard their voice right behind them");
-        return null;
     }
 
     // ---------------------------------------------------------------- WHISPER
@@ -418,10 +392,6 @@ public final class SplitCast {
             boolean seen = isLookingAt(viewer, w.body);
             if (seen && w.seenAt < 0) {
                 w.seenAt = now;
-                // Half the time, the friend you're staring at says something only you hear.
-                if (!w.spoke && canSpeak(w.member) && random.nextBoolean()) {
-                    w.spoke = Voice.playFromEntity(w.member.id, w.body, w.viewerId, LineRole.CALL);
-                }
             }
             if (w.leaving) {
                 if (seen || viewer.hasLineOfSight(w.body)) {
@@ -519,7 +489,7 @@ public final class SplitCast {
             ServerPlayer viewer = director.server().getPlayerList().getPlayer(w.viewerId);
             if (viewer != null) viewer.connection.send(new net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket(List.of(w.member.id)));
         }
-        record(w.member, w.viewerName, w.spoke ? List.of("[voice clip]") : List.of(), 0, w.kind,
+        record(w.member, w.viewerName, List.of(), 0, w.kind,
                 (w.seenAt >= 0 ? "was seen, " : "") + outcome);
     }
 

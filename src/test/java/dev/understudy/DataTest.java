@@ -18,7 +18,6 @@ class DataTest {
         m.consentAsked = true;
         m.chatConsent = true;
         m.habitsConsent = true;
-        m.voiceConsent = true;
         m.addLine("ok da");
         m.addLine("ನಾನು ಬರ್ತೀನಿ");
         for (int i = 0; i < 5; i++) m.addSample("minecraft:overworld", new BlockPos(10, 64, 10));
@@ -27,7 +26,7 @@ class DataTest {
 
         CastMember copy = CastMember.load(m.save());
         assertEquals("Sam", copy.name);
-        assertTrue(copy.chatConsent && copy.habitsConsent && copy.voiceConsent);
+        assertTrue(copy.chatConsent && copy.habitsConsent);
         assertEquals(List.of("ok da", "ನಾನು ಬರ್ತೀನಿ"), copy.lines);
         assertEquals(6, copy.samples);
         assertEquals(2, copy.cells.get("minecraft:overworld").size());

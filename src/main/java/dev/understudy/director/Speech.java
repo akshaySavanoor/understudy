@@ -5,19 +5,14 @@ import dev.understudy.data.CastMember;
 import dev.understudy.speech.ChatLines;
 import dev.understudy.speech.ChatStyle;
 import dev.understudy.speech.LineRole;
-import dev.understudy.speech.Presence;
 import dev.understudy.speech.RoleRules;
-import dev.understudy.voice.Voice;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
@@ -28,38 +23,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.random.RandomGenerator;
 
 /**
- * Context-aware chat and voice: gives every learned line and clip a role from what was happening (join, chat,
- * damage, hostiles, health), keeps the heard ledger, and picks what a cast member "says" so nobody gets the same
- * replay twice. Everything here runs on the server thread, except what {@link Voice} reads from the snapshot it
- * publishes every {@value #REFRESH_TICKS} ticks.
+ * Context-aware chat: gives every learned line a role from what was happening (join, chat, damage, hostiles, health),
+ * keeps the heard ledger, and picks what a cast member "says" so nobody gets the same replay twice.
  */
 public final class Speech {
-    private static final int REFRESH_TICKS = 10;
-    private static final String CLIP_PREFIX = "clip:";
-    private static final int MAX_QUEUED_CLIPS = 64;
-
     private static final Map<UUID, Long> joined = new HashMap<>();
     private static final Map<UUID, Long> lastHurt = new HashMap<>();
     private static final Map<UUID, Long> lastChat = new HashMap<>();
-    /** Learns which voice clips work as calls, with the same rule as chat calls. */
-    private static final CallLearner clipCalls = new CallLearner();
-    private static final ConcurrentLinkedQueue<FinishedClip> finishedClips = new ConcurrentLinkedQueue<>();
     private static final RandomGenerator random = new java.util.Random();
-
-    private record FinishedClip(UUID speaker, long clipId, Map<UUID, Presence> snapshot) {}
-
-    static {
-        Voice.CLIPS.setFinishListener((speaker, id, tag) -> {
-            if (!(tag instanceof Map<?, ?> snapshot)) return;
-            @SuppressWarnings("unchecked") Map<UUID, Presence> s = (Map<UUID, Presence>) snapshot;
-            finishedClips.add(new FinishedClip(speaker, id, s));
-            while (finishedClips.size() > MAX_QUEUED_CLIPS) finishedClips.poll();
-        });
-    }
 
     private Speech() {}
 
@@ -80,65 +54,12 @@ public final class Speech {
         // Registered after the Director's own listener: a line's role only looks at other players' chat anyway.
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) ->
                 lastChat.put(sender.getUUID(), System.currentTimeMillis()));
-        ServerTickEvents.END_SERVER_TICK.register(Speech::tick);
     }
 
     private static void reset() {
         joined.clear();
         lastHurt.clear();
         lastChat.clear();
-        finishedClips.clear();
-        for (CallLearner.Learned ignored : clipCalls.tick(Long.MAX_VALUE, (id, dim) -> null)) {
-            // drains everything pending
-        }
-    }
-
-    private static void tick(MinecraftServer server) {
-        Director director = UnderstudyMod.director();
-        if (director == null) return;
-        long tick = server.getTickCount();
-        FinishedClip clip;
-        while ((clip = finishedClips.poll()) != null) learnClip(clip, tick);
-        if (tick % 20 == 0) {
-            for (CallLearner.Learned l : clipCalls.tick(tick, (id, dim) -> {
-                ServerPlayer p = server.getPlayerList().getPlayer(id);
-                return p == null || !p.level().dimension().location().toString().equals(dim) ? null : p.position();
-            })) {
-                try {
-                    Voice.CLIPS.setRole(l.speaker(), Long.parseUnsignedLong(l.line().substring(CLIP_PREFIX.length()), 16), LineRole.CALL);
-                } catch (NumberFormatException ignored) {
-                    // not one of ours
-                }
-            }
-        }
-        if (tick % REFRESH_TICKS == 0) refresh(server, director);
-    }
-
-    /** A clip just finished: if friends were 16+ blocks away, watch whether one walks over (then it's a call). */
-    private static void learnClip(FinishedClip clip, long tick) {
-        Presence me = clip.snapshot().get(clip.speaker());
-        if (me == null) return;
-        Map<UUID, Vec3> others = new HashMap<>();
-        for (Presence p : clip.snapshot().values()) {
-            if (!p.id().equals(clip.speaker()) && p.dimension().equals(me.dimension())) {
-                others.put(p.id(), new Vec3(p.x(), p.y(), p.z()));
-            }
-        }
-        clipCalls.onChat(clip.speaker(), CLIP_PREFIX + Long.toHexString(clip.clipId()), me.dimension(),
-                new Vec3(me.x(), me.y(), me.z()), tick, others);
-    }
-
-    private static void refresh(MinecraftServer server, Director director) {
-        long now = System.currentTimeMillis();
-        Map<UUID, Presence> snapshot = new HashMap<>();
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            snapshot.put(p.getUUID(), new Presence(p.getUUID(), p.level().dimension().location().toString(),
-                    p.getX(), p.getY(), p.getZ(), joined.getOrDefault(p.getUUID(), RoleRules.NEVER),
-                    lastHurt.getOrDefault(p.getUUID(), RoleRules.NEVER), hostileNear(p), p.getHealth()));
-        }
-        Voice.publishPresence(snapshot);
-        Voice.setCorruption(storyStage(director));
-        for (CastMember m : director.data().cast.values()) Voice.setSelfOnly(m.id, m.voiceSelfOnly);
     }
 
     private static boolean hostileNear(ServerPlayer p) {
@@ -157,7 +78,7 @@ public final class Speech {
             if (!e.getKey().equals(sender.getUUID()) && e.getValue() > lastOther) lastOther = e.getValue();
         }
         return RoleRules.infer(new RoleRules.Moment(now, joined.getOrDefault(sender.getUUID(), RoleRules.NEVER), lastOther,
-                lastHurt.getOrDefault(sender.getUUID(), RoleRules.NEVER), hostileNear(sender), sender.getHealth()), false);
+                lastHurt.getOrDefault(sender.getUUID(), RoleRules.NEVER), hostileNear(sender), sender.getHealth()));
     }
 
     /** Learns a public chat line with its role, heard by everyone online right now. */

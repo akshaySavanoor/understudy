@@ -25,7 +25,6 @@ enum Scare {
     TORCH(Tier.BUILD, Season.Stage.PERFORMING, false),
     WHISPER(Tier.BUILD, Season.Stage.PERFORMING, false),
     EVIDENCE(Tier.BUILD, Season.Stage.PERFORMING, false),
-    VOICE(Tier.BUILD, Season.Stage.PERFORMING, false),
     LEFT_GAME(Tier.BUILD, Season.Stage.PERFORMING, false),
     NOTES(Tier.BUILD, Season.Stage.PERFORMING, false),
     ECHO(Tier.BUILD, Season.Stage.DANGEROUS, false),
@@ -85,7 +84,6 @@ enum Scare {
             case TORCH -> s.torches ? 2 : 0;
             case WHISPER -> s.friendWithLines ? 3 : 0;
             case EVIDENCE -> s.friendWithPalette ? 2 : 0;
-            case VOICE -> s.friendVoiceFar ? 3 : 0;
             case LEFT_GAME -> s.friendOnline ? 2 : 0;
             case NOTES -> s.isCast && s.notesDue ? 2 : 0;
             case ECHO -> s.underground && s.alone ? 3 : 0;

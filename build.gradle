@@ -17,24 +17,11 @@ loom {
     }
 }
 
-repositories {
-    maven { name = 'Simple Voice Chat'; url = 'https://maven.maxhenkel.de/repository/public' }
-    exclusiveContent {
-        forRepository { maven { name = 'Modrinth'; url = 'https://api.modrinth.com/maven' } }
-        filter { includeGroup 'maven.modrinth' }
-    }
-}
-
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-
-    // Optional: voice clips. Compiled against the API only; players install Simple Voice Chat themselves.
-    compileOnly "de.maxhenkel.voicechat:voicechat-api:${project.voicechat_api_version}"
-    // Dev runs only (./gradlew runClient/runServer), so voice can be tested locally. Not shipped in the jar.
-    modLocalRuntime "maven.modrinth:simple-voice-chat:${project.voicechat_version}"
 
     testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"

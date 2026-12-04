@@ -145,7 +145,7 @@ public class UnderstudyMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 UnderstudyCommands.register(dispatcher));
 
-        // Roles and heard ledger for learned lines and voice clips (after the Director's own listeners).
+        // Roles and heard ledger for learned chat lines (after the Director's own listeners).
         Speech.registerEvents();
 
         LOG.info("Understudy loaded. The cast is assembling.");
