@@ -13,3 +13,4 @@ logs/
 bot-tests/node_modules/
 bot-tests/server/
 bot-tests/out/
+bot-tests/out.log
