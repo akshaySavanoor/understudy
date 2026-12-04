@@ -5,17 +5,19 @@ import java.util.Locale;
 /** How often and how early the Understudy performs. */
 public enum Intensity {
     //        samples lines cooldownMin chance/check lineTell sceneCooldownMin curtainAfter
-    //        rehearsalDays trapDelayDays trapCooldownMin trapsPerSession minPlayMin
-    //        quietSec buildGapSec relaxSec dreadRate sleeplessChance bedTheftChance
+    //        rehearsalMin dangerMin trapCooldownMin trapsPerSession minPlayMin
+    //        quietSec buildGapSec relaxSec dreadRate sleeplessChance groupPeakGapSec
+    //
+    // Standard, first session: a small sign at ~10-15 min, the first sighting at ~25-40, the first real scare at ~45-60.
     SUBTLE(   1200,   20,   120,        0.015,       0.05,    45,              12,
-              5,            3,            45,             1,              90,
-              900,     150,        1500,    0.6,      0.15,           0.05),
+              40,           120,       45,             1,              90,
+              900,     150,        1500,    0.6,      0.15,           600),
     STANDARD( 600,    10,   40,         0.04,        0.15,    15,              7,
-              3,            2,            20,             1,              60,
-              420,     90,         720,     1.0,      0.3,            0.12),
+              20,           45,        20,             1,              45,
+              420,     90,         720,     1.0,      0.3,            240),
     CREATOR(  60,     3,    5,          0.25,        0.25,    2,               3,
-              0,            0,            3,              3,              5,
-              40,      20,         60,      3.0,      0.85,           0.5);
+              3,            10,        3,              3,              5,
+              90,      30,         240,     2.0,      0.6,            150);
 
     /** Movement samples (one every 2 s) needed before a cast member can be played. */
     public final int minSamples;
@@ -30,10 +32,10 @@ public enum Intensity {
     public final long sceneCooldownMillis;
     /** Performances (Stand-Ins and scenes) before the next Stand-In becomes the finale. */
     public final int curtainAfter;
-    /** In-game days at the start of round 1 where it only learns (like From The Fog's 3-day start). */
-    public final int rehearsalDays;
-    /** Extra days after rehearsal before traps and lures unlock (round 1 only). */
-    public final int trapDelayDays;
+    /** Minutes of play at the start of round 1 with only small signs (steps, a knock, a torch going out). */
+    public final int rehearsalMinutes;
+    /** Minutes of play from the start of round 1 before traps, lures and the worst scares unlock. */
+    public final int dangerMinutes;
     /** Minimum gap between traps/lures on the same player. */
     public final long trapCooldownMillis;
     /** Dangerous traps (floor collapses) per player per play session. */
@@ -50,14 +52,14 @@ public enum Intensity {
     public final double dreadRate;
     /** Chance a player can't sleep on a given night (from round 1, after rehearsal). */
     public final double sleeplessChance;
-    /** Chance per night that a player's bed goes missing (dangerous stage only). */
-    public final double bedTheftChance;
+    /** At most one big scare for the whole group in this long, so four players don't get four in a row. */
+    public final long groupPeakGapTicks;
 
     Intensity(int minSamples, int minLines, int cooldownMinutes, double chancePerCheck, double lineTellChance,
               int sceneCooldownMinutes, int curtainAfter,
-              int rehearsalDays, int trapDelayDays, int trapCooldownMinutes, int trapsPerSession, int minPlayMinutes,
+              int rehearsalMinutes, int dangerMinutes, int trapCooldownMinutes, int trapsPerSession, int minPlayMinutes,
               int quietSeconds, int buildGapSeconds, int relaxSeconds, double dreadRate, double sleeplessChance,
-              double bedTheftChance) {
+              int groupPeakGapSeconds) {
         this.minSamples = minSamples;
         this.minLines = minLines;
         this.cooldownMillis = cooldownMinutes * 60_000L;
@@ -65,8 +67,8 @@ public enum Intensity {
         this.lineTellChance = lineTellChance;
         this.sceneCooldownMillis = sceneCooldownMinutes * 60_000L;
         this.curtainAfter = curtainAfter;
-        this.rehearsalDays = rehearsalDays;
-        this.trapDelayDays = trapDelayDays;
+        this.rehearsalMinutes = rehearsalMinutes;
+        this.dangerMinutes = dangerMinutes;
         this.trapCooldownMillis = trapCooldownMinutes * 60_000L;
         this.trapsPerSession = trapsPerSession;
         this.minPlayTicks = minPlayMinutes * 60L * 20L;
@@ -75,7 +77,7 @@ public enum Intensity {
         this.relaxTicks = relaxSeconds * 20L;
         this.dreadRate = dreadRate;
         this.sleeplessChance = sleeplessChance;
-        this.bedTheftChance = bedTheftChance;
+        this.groupPeakGapTicks = groupPeakGapSeconds * 20L;
     }
 
     public String id() {

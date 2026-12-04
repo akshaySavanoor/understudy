@@ -206,10 +206,9 @@ public class Director {
     }
 
     public Season.Stage stage() {
-        long day = data.season.storyDay();
-        long before = data.season.roundStartDay;
-        Season.Stage stage = data.season.stage(day, data.intensity);
-        if (before != data.season.roundStartDay) data.setDirty();
+        long before = data.season.roundStartTicks;
+        Season.Stage stage = data.season.stage(data.intensity);
+        if (before != data.season.roundStartTicks) data.setDirty();
         return stage;
     }
 

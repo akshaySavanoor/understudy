@@ -123,4 +123,31 @@ class DreadTest {
         d.rest(50);
         assertEquals(Dread.Phase.RELAX, d.phase);
     }
+
+    @Test
+    void rehearsalOnlyGivesOneSmallSignAtATime() {
+        Dread d = new Dread(0);
+        long now = 0;
+        Dread.Want first = Dread.Want.NOTHING;
+        while (first == Dread.Want.NOTHING && now < 4000) {
+            now += 20;
+            d.feel(aloneInACave(), 1.0);
+            first = d.want(now, aloneInACave(), PACE, true);
+        }
+        assertEquals(Dread.Want.BUILD, first);
+        d.done(first, Scare.STEPS, now, PACE, new java.util.Random(1));
+        for (long t = now + 20; t < now + 380; t += 20) {
+            assertEquals(Dread.Want.NOTHING, d.want(t, aloneInACave(), PACE, true), "quiet again after one sign");
+        }
+        assertEquals(Dread.Phase.QUIET, d.phase);
+    }
+
+    @Test
+    void staggeredStartWaitsLonger() {
+        Dread d = new Dread(0, 300);
+        for (long t = 20; t < 700; t += 20) {
+            d.feel(aloneInACave(), 1.0);
+            assertEquals(Dread.Want.NOTHING, d.want(t, aloneInACave(), PACE));
+        }
+    }
 }

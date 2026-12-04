@@ -19,10 +19,11 @@ import java.util.Random;
  */
 enum Scare {
     // ---- build: unease, suspicion, confusion
-    STEPS(Tier.BUILD, Season.Stage.PERFORMING, false),
-    KNOCK(Tier.BUILD, Season.Stage.PERFORMING, false),
-    CHEST(Tier.BUILD, Season.Stage.PERFORMING, false),
-    TORCH(Tier.BUILD, Season.Stage.PERFORMING, false),
+    // Small signs: these can happen from the first minutes, before anything else.
+    STEPS(Tier.BUILD, Season.Stage.REHEARSAL, false),
+    KNOCK(Tier.BUILD, Season.Stage.REHEARSAL, false),
+    CHEST(Tier.BUILD, Season.Stage.REHEARSAL, false),
+    TORCH(Tier.BUILD, Season.Stage.REHEARSAL, false),
     WHISPER(Tier.BUILD, Season.Stage.PERFORMING, false),
     LEFT_GAME(Tier.BUILD, Season.Stage.PERFORMING, false),
     NOTES(Tier.BUILD, Season.Stage.PERFORMING, false),

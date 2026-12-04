@@ -315,10 +315,10 @@ public final class UnderstudyCommands {
         Season s = data.season;
         String text = s.ended
                 ? "The story is over on this world (closing night). /understudy reset starts it again."
-                : String.format("Round %d of %s. Stage: %s (day %d of this round). Wins %d, losses %d, draws %d. Rage %d/%d. "
+                : String.format("Round %d of %s. Stage: %s (%d min into this round). Wins %d, losses %d, draws %d. Rage %d/%d. "
                                 + "Finale after %d more performance(s). Danger: %s. Intensity: %s.",
                         s.round, data.endless ? "endless" : String.valueOf(data.rounds), d.stage().name().toLowerCase(java.util.Locale.ROOT),
-                        s.daysIn(s.storyDay()), s.wins, s.losses, s.draws, s.rage, Season.MAX_RAGE,
+                        s.minutesIn(), s.wins, s.losses, s.draws, s.rage, Season.MAX_RAGE,
                         Math.max(0, data.intensity.curtainAfter - data.performancesSinceCurtain), d.danger().id(), data.intensity.id());
         c.getSource().sendSuccess(() -> Component.literal(text), false);
         return 1;

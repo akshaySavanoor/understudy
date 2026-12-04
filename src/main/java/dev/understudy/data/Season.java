@@ -11,7 +11,7 @@ public final class Season {
     public static final int MAX_RAGE = 3;
 
     public enum Stage {
-        /** It only learns. Nothing happens unless a stage manager cues it. */
+        /** It's learning. Only small signs: steps, a knock, a torch going out, a chest lid. */
         REHEARSAL,
         /** Stand-Ins and private scenes. */
         PERFORMING,
@@ -37,20 +37,15 @@ public final class Season {
     /** 0-3. Grows when it wins the finale; shrinks when it loses. Shorter cooldowns, harder hunts. */
     public int rage;
     public boolean ended;
-    /** Story day the current round started, or -1 if not started yet. */
-    public long roundStartDay = -1;
     /**
      * Ticks played with at least one player online. The story clock runs on this, not on the world's time of day, so
      * {@code /time set}, sleeping and a frozen daylight cycle can't move it.
      */
     public long playTicks;
+    /** {@link #playTicks} when the current round started, or -1 if not started yet. */
+    public long roundStartTicks = -1;
 
-    /** One story day is one full Minecraft day (20 minutes) of actual play. */
-    public static final long STORY_DAY_TICKS = 24000L;
-
-    public long storyDay() {
-        return playTicks / STORY_DAY_TICKS;
-    }
+    public static final long TICKS_PER_MINUTE = 1200L;
 
     public Result win(int rounds, boolean endless) {
         wins++;
@@ -60,7 +55,7 @@ public final class Season {
             return Result.TRUE_ENDING;
         }
         round++;
-        roundStartDay = -1;
+        roundStartTicks = -1;
         return Result.NEXT_ROUND;
     }
 
@@ -82,21 +77,21 @@ public final class Season {
         draws = 0;
         rage = 0;
         ended = false;
-        roundStartDay = -1;
+        roundStartTicks = -1;
     }
 
-    /** Starts the round clock on first use, and keeps it sane if someone turns time backwards. */
-    public long daysIn(long currentDay) {
-        if (roundStartDay < 0 || currentDay < roundStartDay) roundStartDay = currentDay;
-        return currentDay - roundStartDay;
+    /** Minutes played in this round. Starts the round clock on first use. */
+    public long minutesIn() {
+        if (roundStartTicks < 0 || playTicks < roundStartTicks) roundStartTicks = playTicks;
+        return (playTicks - roundStartTicks) / TICKS_PER_MINUTE;
     }
 
-    public Stage stage(long currentDay, Intensity intensity) {
-        long days = daysIn(currentDay);
+    public Stage stage(Intensity intensity) {
+        long minutes = minutesIn();
         // The first round has the full slow start. Later rounds it comes back after a short rest.
-        int rehearsal = round == 1 ? intensity.rehearsalDays : Math.min(1, intensity.rehearsalDays);
-        if (days < rehearsal) return Stage.REHEARSAL;
-        if (days < rehearsal + intensity.trapDelayDays && round == 1) return Stage.PERFORMING;
+        int rehearsal = round == 1 ? intensity.rehearsalMinutes : Math.min(5, intensity.rehearsalMinutes);
+        if (minutes < rehearsal) return Stage.REHEARSAL;
+        if (round == 1 && minutes < intensity.dangerMinutes) return Stage.PERFORMING;
         return Stage.DANGEROUS;
     }
 
@@ -118,8 +113,8 @@ public final class Season {
         tag.putInt("draws", draws);
         tag.putInt("rage", rage);
         tag.putBoolean("ended", ended);
-        tag.putLong("startDay", roundStartDay);
         tag.putLong("playTicks", playTicks);
+        tag.putLong("roundStart", roundStartTicks);
         return tag;
     }
 
@@ -132,13 +127,9 @@ public final class Season {
         s.draws = tag.getInt("draws");
         s.rage = Math.max(0, Math.min(MAX_RAGE, tag.getInt("rage")));
         s.ended = tag.getBoolean("ended");
-        s.roundStartDay = tag.contains("startDay") ? tag.getLong("startDay") : -1;
-        if (tag.contains("playTicks")) {
-            s.playTicks = Math.max(0, tag.getLong("playTicks"));
-        } else {
-            // Saved by an older version on the world's day clock: start the play clock fresh.
-            s.roundStartDay = -1;
-        }
+        // Worlds from before 0.8 kept a day-based clock: the play clock starts fresh.
+        s.playTicks = Math.max(0, tag.getLong("playTicks"));
+        s.roundStartTicks = tag.contains("roundStart") ? tag.getLong("roundStart") : -1;
         return s;
     }
 }

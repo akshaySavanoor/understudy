@@ -36,6 +36,8 @@ final class Tension {
     private final Set<UUID> jumpscared = new HashSet<>();
     private final Set<UUID> mirrored = new HashSet<>();
     private long nextAnyScare;
+    /** The next tick any player may get a big scare: one at a time for the whole group. */
+    private long nextGroupPeak;
 
     Tension(Director director) {
         this.director = director;
@@ -50,7 +52,9 @@ final class Tension {
     }
 
     private Dread dreadOf(UUID id) {
-        return dread.computeIfAbsent(id, k -> new Dread(director.ticks()));
+        // Each player starts somewhere in the first 60% of a quiet stretch, so friends' first scares are staggered.
+        return dread.computeIfAbsent(id, k -> new Dread(director.ticks(),
+                (long) (pacing().quietTicks() * 0.6 * random.nextDouble())));
     }
 
     /** Every second while the story runs and no Stand-In is on stage. */
@@ -66,9 +70,11 @@ final class Tension {
             Dread d = dreadOf(p.getUUID());
             Situation s = sense(p, false);
             d.feel(s, pacing.rate());
-            if (stage == Season.Stage.REHEARSAL || now < nextAnyScare || director.involved(p.getUUID())) continue;
-            Dread.Want want = d.want(now, s, pacing);
+            if (now < nextAnyScare || director.involved(p.getUUID())) continue;
+            Dread.Want want = d.want(now, s, pacing, stage == Season.Stage.REHEARSAL);
             if (want == Dread.Want.NOTHING) continue;
+            // Someone else just had a big one: this player's moment waits (their peak stays ready).
+            if (want == Dread.Want.PEAK && now < nextGroupPeak) continue;
             fill(p, s, stage);
             Scare.Tier tier = want == Dread.Want.BUILD ? Scare.Tier.BUILD : Scare.Tier.PEAK;
             Scare done = null;
@@ -86,6 +92,7 @@ final class Tension {
             }
             // A short stagger so two players' scares don't land in the same second. Each player's own pacing does the rest.
             if (done != null) nextAnyScare = now + 100;
+            if (done != null && want == Dread.Want.PEAK) nextGroupPeak = now + director.data().intensity.groupPeakGapTicks;
         }
     }
 
@@ -271,6 +278,7 @@ final class Tension {
         jumpscared.clear();
         mirrored.clear();
         nextAnyScare = 0;
+        nextGroupPeak = 0;
     }
 
     String describe(ServerPlayer p) {

@@ -46,45 +46,48 @@ class SeasonTest {
         assertEquals(1, s.draws);
     }
 
+    private static void playMinutes(Season s, long minutes) {
+        s.playTicks += minutes * Season.TICKS_PER_MINUTE;
+    }
+
     @Test
-    void stagesUnlockOverDays() {
+    void stagesUnlockOverPlayTime() {
         Season s = new Season();
-        // standard: 3 rehearsal days, then 2 days of performances, then traps
-        assertEquals(Season.Stage.REHEARSAL, s.stage(100, Intensity.STANDARD));
-        assertEquals(Season.Stage.REHEARSAL, s.stage(102, Intensity.STANDARD));
-        assertEquals(Season.Stage.PERFORMING, s.stage(103, Intensity.STANDARD));
-        assertEquals(Season.Stage.DANGEROUS, s.stage(105, Intensity.STANDARD));
-        // creator mode is ready immediately
-        assertEquals(Season.Stage.DANGEROUS, new Season().stage(0, Intensity.CREATOR));
+        // standard: 20 min of small signs, sightings until minute 45, then everything
+        assertEquals(Season.Stage.REHEARSAL, s.stage(Intensity.STANDARD), "the round starts at the first tick");
+        playMinutes(s, 19);
+        assertEquals(Season.Stage.REHEARSAL, s.stage(Intensity.STANDARD));
+        playMinutes(s, 1);
+        assertEquals(Season.Stage.PERFORMING, s.stage(Intensity.STANDARD));
+        playMinutes(s, 25);
+        assertEquals(Season.Stage.DANGEROUS, s.stage(Intensity.STANDARD));
+        Season creator = new Season();
+        creator.stage(Intensity.CREATOR);
+        playMinutes(creator, 3);
+        assertEquals(Season.Stage.PERFORMING, creator.stage(Intensity.CREATOR));
     }
 
     @Test
     void laterRoundsComeBackFaster() {
         Season s = new Season();
-        s.stage(10, Intensity.STANDARD);
+        s.stage(Intensity.STANDARD);
+        playMinutes(s, 200);
         s.win(3, false);
-        assertEquals(Season.Stage.REHEARSAL, s.stage(20, Intensity.STANDARD), "a one-day rest after a win");
-        assertEquals(Season.Stage.DANGEROUS, s.stage(21, Intensity.STANDARD), "round 2 skips the slow build-up");
+        assertEquals(Season.Stage.REHEARSAL, s.stage(Intensity.STANDARD), "a short rest after a win");
+        playMinutes(s, 5);
+        assertEquals(Season.Stage.DANGEROUS, s.stage(Intensity.STANDARD), "round 2 skips the slow build-up");
     }
 
     @Test
-    void timeGoingBackwardsDoesNotBreakTheClock() {
+    void storyClockIgnoresTheTimeOfDayAndSurvivesSaving() {
         Season s = new Season();
-        s.stage(50, Intensity.STANDARD);
-        assertEquals(0, s.daysIn(10), "/time set backwards restarts the round clock instead of going negative");
-    }
-
-    @Test
-    void storyClockRunsOnPlayTime() {
-        Season s = new Season();
-        assertEquals(Season.Stage.REHEARSAL, s.stage(s.storyDay(), Intensity.STANDARD), "the round starts at the first tick");
-        s.playTicks = 3 * Season.STORY_DAY_TICKS - 1;
-        assertEquals(Season.Stage.REHEARSAL, s.stage(s.storyDay(), Intensity.STANDARD));
-        s.playTicks++;
-        assertEquals(Season.Stage.PERFORMING, s.stage(s.storyDay(), Intensity.STANDARD));
+        s.stage(Intensity.STANDARD);
+        playMinutes(s, 30);
         Season copy = Season.load(s.save());
-        assertEquals(s.playTicks, copy.playTicks);
-        assertEquals(Season.Stage.PERFORMING, copy.stage(copy.storyDay(), Intensity.STANDARD));
+        assertEquals(30, copy.minutesIn());
+        assertEquals(Season.Stage.PERFORMING, copy.stage(Intensity.STANDARD));
+        Season old = Season.load(new net.minecraft.nbt.CompoundTag());
+        assertEquals(0, old.minutesIn(), "worlds from before 0.8 start the play clock fresh");
     }
 
     @Test
@@ -106,14 +109,14 @@ class SeasonTest {
         s.win(5, false);
         s.loss();
         s.draw();
-        s.roundStartDay = 42;
+        s.roundStartTicks = 42;
         Season copy = Season.load(s.save());
         assertEquals(s.round, copy.round);
         assertEquals(s.wins, copy.wins);
         assertEquals(s.losses, copy.losses);
         assertEquals(s.draws, copy.draws);
         assertEquals(s.rage, copy.rage);
-        assertEquals(42, copy.roundStartDay);
+        assertEquals(42, copy.roundStartTicks);
         assertEquals(1, Season.load(new net.minecraft.nbt.CompoundTag()).round, "old worlds start at round 1");
     }
 
@@ -122,6 +125,7 @@ class SeasonTest {
         assertTrue(Intensity.CREATOR.trapCooldownMillis < Intensity.STANDARD.trapCooldownMillis);
         assertTrue(Intensity.STANDARD.trapCooldownMillis < Intensity.SUBTLE.trapCooldownMillis);
         assertTrue(Intensity.CREATOR.minPlayTicks < Intensity.STANDARD.minPlayTicks);
-        assertEquals(60L * 60 * 20, Intensity.STANDARD.minPlayTicks, "standard: nothing hurts you in your first hour");
+        assertEquals(45L * 60 * 20, Intensity.STANDARD.minPlayTicks, "standard: nothing hurts you in your first 45 minutes");
+        assertTrue(Intensity.STANDARD.minPlayTicks >= Intensity.STANDARD.dangerMinutes * Season.TICKS_PER_MINUTE);
     }
 }

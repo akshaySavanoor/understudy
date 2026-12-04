@@ -39,10 +39,12 @@ class ScareTest {
     }
 
     @Test
-    void nothingDuringRehearsal() {
+    void onlySmallSignsDuringRehearsal() {
         Situation s = everything();
         s.stage = Season.Stage.REHEARSAL;
-        assertTrue(rank(Scare.Tier.BUILD, s).isEmpty());
+        java.util.List<Scare> signs = rank(Scare.Tier.BUILD, s);
+        assertFalse(signs.isEmpty());
+        assertTrue(java.util.Set.of(Scare.STEPS, Scare.KNOCK, Scare.CHEST, Scare.TORCH).containsAll(signs), signs.toString());
         assertTrue(rank(Scare.Tier.PEAK, s).isEmpty());
     }
 

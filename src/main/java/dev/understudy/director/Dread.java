@@ -42,7 +42,12 @@ final class Dread {
     Scare last;
 
     Dread(long now) {
-        this.phaseStart = now;
+        this(now, 0);
+    }
+
+    /** {@code stagger}: extra quiet before this player's first build, so friends don't all start at once. */
+    Dread(long now, long stagger) {
+        this.phaseStart = now + Math.max(0, stagger);
     }
 
     /** One second passes. */
@@ -61,7 +66,19 @@ final class Dread {
 
     /** What the director should try right now. */
     Want want(long now, Situation s, Pacing p) {
+        return want(now, s, p, false);
+    }
+
+    /**
+     * What the director should try right now. With {@code signsOnly} (the rehearsal), a build is one small sign and
+     * then quiet again: no peak.
+     */
+    Want want(long now, Situation s, Pacing p, boolean signsOnly) {
         long in = now - phaseStart;
+        if (signsOnly && phase == Phase.PEAK) {
+            enter(Phase.RELAX, now);
+            return Want.NOTHING;
+        }
         switch (phase) {
             case QUIET -> {
                 if (in >= p.quietTicks() && (level >= BUILD_AT || in >= 2 * p.quietTicks())) {
@@ -80,8 +97,12 @@ final class Dread {
                     }
                     builds = MAX_BUILDS;
                 }
+                if (signsOnly && builds >= 1) {
+                    enter(Phase.QUIET, now);
+                    return Want.NOTHING;
+                }
                 if (s.sleeping || s.hostileNear) return Want.NOTHING;
-                boolean ready = builds >= MAX_BUILDS || (builds >= MIN_BUILDS && level >= PEAK_AT);
+                boolean ready = !signsOnly && (builds >= MAX_BUILDS || (builds >= MIN_BUILDS && level >= PEAK_AT));
                 if (ready && s.lowHealth) return Want.NOTHING;   // wait for them to heal, then the peak
                 if (ready) {
                     enter(Phase.PEAK, now);
