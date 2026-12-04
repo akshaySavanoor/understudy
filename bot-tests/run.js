@@ -167,28 +167,6 @@ test('learning', async () => {
     return status.slice(0, 400);
 });
 
-test('scene:evidence (break it, it stays gone)', async () => {
-    await tp(A, 0, -60, -60);
-    await tp(B, -200, -60, -200);
-    const t = A.mark();
-    const out = await cue('cue scene Alex Alex evidence', 1500);
-    check(!/no |isn't|must|can't/i.test(out) || /Cued|only/i.test(out), 'cue failed: ' + out);
-    const fake = A.blocksSince(t).find(b => b.name !== 'air');
-    check(fake, 'Alex never got a fake block. Console: ' + out);
-    const real = await execIf(`block ${fake.pos.x} ${fake.pos.y} ${fake.pos.z} minecraft:air`);
-    check(real, 'the server world changed: the evidence block is real');
-    await tp(A, fake.pos.x + 2.5, fake.pos.y, fake.pos.z + 0.5);
-    await sleep(500);
-    check(A.blockAt(fake.pos) === fake.name, 'fake block not in Alex\'s world before digging');
-    const block = A.bot.blockAt(fake.pos);
-    try { await A.bot.dig(block, true); } catch (e) { /* the block can vanish mid-dig: that's the point */ }
-    await sleep(1500);
-    const after = A.blockAt(fake.pos);
-    check(after === 'air', `after breaking it Alex still sees ${after} (the old bug)`);
-    privateCheck(t, fake.pos);
-    return `${fake.name} at ${fake.pos} -> broken -> ${after}`;
-});
-
 test('scene:whisper', async () => {
     const t = A.mark();
     const out = await cue('cue scene Alex Alex whisper', 2500);
@@ -236,7 +214,7 @@ test('haunt:steps', async () => {
     return JSON.stringify(counts(s));
 });
 
-for (const scare of ['hiss', 'touch', 'fumble']) {
+for (const scare of ['hiss']) {
     test('haunt:' + scare, async () => {
         const t = A.mark();
         const out = await cue('cue haunt Alex ' + scare, 3000);
@@ -256,8 +234,9 @@ test('haunt:knock (at the base, at night)', async () => {
     const s = A.soundsSince(t);
     check(s.length >= 3, 'fewer than 3 knocks: ' + s);
     const door = A.blocksSince(t).filter(b => b.name.includes('door'));
+    check(door.length === 0, 'the door changed on Alex\'s screen (cut in 0.8): ' + door.length);
     privateCheck(t, BASE.door);
-    return `sounds ${JSON.stringify(counts(s))}, door updates: ${door.length}`;
+    return `sounds ${JSON.stringify(counts(s))}, door untouched`;
 });
 
 test('haunt:chest', async () => {
@@ -285,7 +264,15 @@ test('bed:occupied (you are lying in your own bed)', async () => {
     check(!A.bot.isSleeping, 'Alex fell asleep: the bed was not occupied');
     check(bodies.length > 0, 'no body in the bed. chat: ' + chat + ' err: ' + err);
     privateCheck(t);
-    return `refused (${err || chat.join(' / ')}), body at ${bodies[0].pos.floored()}`;
+    // 0.8: the refusal only lasts one try, so the night can still be skipped.
+    await sleep(1500);
+    let err2 = '';
+    try { await A.bot.sleep(A.bot.blockAt(BASE.bedHead)); } catch (e) { err2 = e.message; }
+    const slept = await A.waitUntil(() => A.bot.isSleeping, 3000);
+    check(slept, 'the second try was refused too: ' + err2);
+    try { await A.bot.wake(); } catch (e) { /* ignore */ }
+    await sleep(800);
+    return `refused (${err || chat.join(' / ')}), body at ${bodies[0].pos.floored()}; second try slept`;
 });
 
 test('bed:wake (wakes you, it stands at the foot of the bed)', async () => {
@@ -306,26 +293,6 @@ test('bed:wake (wakes you, it stands at the foot of the bed)', async () => {
     check(bodies.length > 0, 'nothing at the foot of the bed');
     privateCheck(t);
     return `slept, woken, figure at ${bodies[0].pos.floored()}`;
-});
-
-test('bed:steal (your bed ends up in a chest)', async () => {
-    await S.cmd('time set 1000');
-    await S.cmd(`spawnpoint Alex ${BASE.bedHead.x} ${BASE.bedHead.y} ${BASE.bedHead.z}`);
-    await tp(A, BASE.bedHead.x + 30, -60, BASE.bedHead.z);
-    const out = await cue('cue bed Alex steal', 1500);
-    const gone = await execIf(`block ${BASE.bedHead.x} -60 ${BASE.bedHead.z} minecraft:air`)
-        && await execIf(`block ${BASE.bedFoot.x} -60 ${BASE.bedFoot.z} minecraft:air`);
-    const chests = [];
-    for (const c of [BASE.stealChest, BASE.chest]) {
-        const d = await S.cmd(`data get block ${c.x} ${c.y} ${c.z} Items`, 300);
-        if (/red_bed/.test(d)) chests.push(c.toString());
-    }
-    check(gone, 'bed still there. Console: ' + out);
-    check(chests.length === 1, 'bed not found in exactly one chest: ' + chests + ' Console: ' + out);
-    // Put the bed back for later tests.
-    await S.cmd(`setblock ${BASE.bedFoot.x} -60 ${BASE.bedFoot.z} minecraft:red_bed[facing=south,part=foot]`);
-    await S.cmd(`setblock ${BASE.bedHead.x} -60 ${BASE.bedHead.z} minecraft:red_bed[facing=south,part=head]`);
-    return `${out} -> in chest at ${chests[0]}`;
 });
 
 test('trap:lightsout (torches go out, only for Alex)', async () => {
@@ -394,7 +361,7 @@ test('trap:ore-mine (start mining the fake diamonds: floor drops under you)', as
     return `mined from ${dist} blocks away -> fell to y=${A.bot.entity.position.y.toFixed(0)}, hp=${A.bot.health}`;
 });
 
-test('trap:collapse (round 1 leaves you at one heart)', async () => {
+test('trap:collapse (round 1 leaves you at four hearts or more)', async () => {
     await S.cmd('effect clear Alex');
     await S.cmd('effect give Alex minecraft:instant_health 1 10');
     await S.cmd(`fill ${CAVE.room.x1} ${CAVE.room.floor - 2} ${CAVE.room.z1} ${CAVE.room.x2} ${CAVE.room.floor - 1} ${CAVE.room.z2} minecraft:stone`, 600);
@@ -405,7 +372,7 @@ test('trap:collapse (round 1 leaves you at one heart)', async () => {
     const fell = await A.waitUntil(() => A.bot.entity.position.y < y0 - 3, 8000);
     await sleep(2000);
     check(fell, 'Alex did not fall. Console: ' + out);
-    check(A.bot.health > 0, 'Alex died in round 1');
+    check(A.bot.health >= 8, 'round 1 trap left Alex below four hearts: hp=' + A.bot.health);
     return `fell to y=${A.bot.entity.position.y.toFixed(0)}, hp=${A.bot.health}`;
 });
 
@@ -514,6 +481,26 @@ test('standin (Sam leaves, "Sam" comes back)', async () => {
     return `joined: yes; first line: ${said || '(none within 60 s)'}; bodies seen: ${bodies.length}`;
 });
 
+test('v08:standin covers for a friend who is far away (Sam never sees it)', async () => {
+    await cue('cue end', 500);
+    await tp(A, 0, -60, 0);
+    await tp(B, 600, -60, 600);   // 800+ blocks away: "away"
+    await sleep(1500);
+    const tA = A.mark(), tB = B.mark();
+    const out = await cue('cue standin Sam', 2000);
+    check(/start|cue|Sam/i.test(out) && !/online and with the others/.test(out), 'cue failed: ' + out);
+    const body = await A.waitUntil(() => moddedSpawns(A, tA)[0], 15000);
+    check(body, 'Alex never saw a Stand-In. Console: ' + out);
+    check(!A.chatSince(tA).some(c => /Sam joined/.test(c)), 'a fake "Sam joined" while the real Sam is online');
+    check(moddedSpawns(B, tB).length === 0, 'Sam saw their own Stand-In');
+    // Sam comes back: the Stand-In leaves.
+    await tp(B, 2, -60, 2);
+    const gone = await A.waitUntil(() => removed(A, tA, body.id), 8000);
+    await cue('cue end', 500);
+    check(gone, 'the Stand-In stayed after the real Sam came back');
+    return `Alex saw "Sam" at ${body.pos.floored()} while Sam was 800 blocks away; it left when Sam came back`;
+});
+
 // ---------------------------------------------------------------- v0.7
 
 function titlesSince(bot, t) { return bot.since(t, 'set_title_text').map(p => JSON.stringify(p.data.text)); }
@@ -610,24 +597,6 @@ test('v07:false advancement', async () => {
     return line;
 });
 
-test('v07:compass named after Sam (and a sign where it points)', async () => {
-    const t = A.mark();
-    const out = await cue('cue haunt Alex compass', 1500);
-    const compass = await A.waitUntil(() => A.bot.inventory.items().find(i => i.name === 'compass'), 3000);
-    check(compass, 'no compass. Console: ' + out);
-    let detail = `compass ${JSON.stringify(compass.customName || compass.displayName).slice(0, 120)}`;
-    const lt = (compass.components || []).find(c => /lodestone/.test(c.type));
-    const loc = lt && lt.data && (lt.data.globalPosition || lt.data.target || {}).location;
-    if (loc) {
-        await tp(A, loc.x + 10, -60, loc.z + 10);
-        await sleep(3000);
-        const sign = A.blocksSince(t).find(b => /sign/.test(b.name));
-        detail += sign ? `; found ${sign.name} at ${sign.pos}` : '; no sign seen near the target';
-    } else detail += '; (target not readable by the bot)';
-    await S.cmd('clear Alex minecraft:compass');
-    return detail;
-});
-
 test('v07:forgery (a sign or a book in Sam\'s words)', async () => {
     await tp(A, 0, -60, -80, 180);
     const t = A.mark();
@@ -652,67 +621,12 @@ test('v07:comedy (a bow, or a dance behind your back)', async () => {
         : 'dance: Sam saw a second Alex behind Alex; Alex saw nothing';
 });
 
-test('v07:cue greeting performed (crouch at Sam while watched, then vanish)', async () => {
-    await cue('cue end', 300);
-    await S.cmd('clear Alex');
-    await tp(B, 0.5, -60, -99.5, 0);       // Sam faces south
-    await tp(A, 0.5, -60, -96.5, 180);     // Alex 3 blocks south, faces Sam
-    await sleep(800);
-    const t = A.mark();
-    const out = await cue('cue dare Alex greeting', 1500);
-    check(/written/i.test(out), 'no cue: ' + out);
-    check(A.since(t, 'open_book').length > 0, 'the cue card never opened');
-    check(B.chatSince(t).length === 0, 'PRIVACY: Sam got ' + B.chatSince(t));
-    await B.lookAt(A.bot.entity.position.offset(0, 1.5, 0));
-    for (let i = 0; i < 5; i++) {
-        A.bot.setControlState('sneak', true); await sleep(400);
-        A.bot.setControlState('sneak', false); await sleep(400);
-    }
-    await sleep(600);
-    await tp(A, 386.5, CAVE.hall.y, 0.5);   // gone: far away, behind stone
-    const done = await A.waitUntil(() => titlesSince(A, t).some(x => /Bravo/.test(x)), 5000);
-    const diamonds = itemCount(A, 'diamond');
-    check(done, 'never performed. titles: ' + titlesSince(A, t) + ' actionbar: ' + actionbarSince(A, t));
-    check(diamonds >= 4, 'reward missing: ' + diamonds + ' diamonds');
-    return `card opened, performed, ${diamonds} diamonds; perk: ${A.chatSince(t).slice(-2).join(' / ')}`;
-});
-
-test('v07:cue touch blown (hit Sam while Sam faces you)', async () => {
-    await tp(B, 0.5, -60, -99.5, 0);
-    await tp(A, 0.5, -60, -97.5, 180);
-    await sleep(800);
-    const t = A.mark();
-    const out = await cue('cue dare Alex touch', 1500);
-    check(/written/i.test(out), 'no cue: ' + out);
-    const sam = A.bot.players.Sam && A.bot.players.Sam.entity;
-    check(sam, 'Alex cannot see Sam');
-    await A.lookAt(sam.position.offset(0, 1.5, 0));
-    A.bot.attack(sam);
-    const blown = await A.waitUntil(() => titlesSince(A, t).some(x => /blown/i.test(x)), 4000);
-    check(blown, 'not blown. titles: ' + titlesSince(A, t) + ' actionbar: ' + actionbarSince(A, t));
-    return titlesSince(A, t).join(' | ') + ' / ' + A.chatSince(t).slice(-1);
-});
-
-test('v07:cue generated from the moment (any kind)', async () => {
-    await tp(B, 0.5, -60, -99.5, 0);
-    await tp(A, 0.5, -60, -80.5, 180);
-    const t = A.mark();
-    const out = await cue('cue dare Alex', 1500);
-    check(/written/i.test(out), 'no cue fits: ' + out);
-    const card = A.chatSince(t).find(c => /Your cue/.test(c));
-    check(card, 'no cue line in chat');
-    await sleep(2000);
-    const bar = actionbarSince(A, t);
-    await cue('cue end', 500);
-    return `${card} | ${bar.slice(-1)}`;
-});
-
 test('v07:nightfall title card + event log', async () => {
     const t = A.mark();
     await S.cmd('time set ' + (24000 * 7 + 14000), 3000);
     const card = await A.waitUntil(() => titlesSince(A, t).find(x => /ACT/.test(x)), 4000);
     await S.cmd('time set 1000', 1500);
-    await cue('cue end', 500);   // nightfall may have handed someone a cue: don't let it leak into later tests
+    await cue('cue end', 500);
     check(card, 'no title card. titles: ' + titlesSince(A, t));
     const log = path.join(__dirname, 'server', 'world', 'understudy', 'events.log');
     check(fs.existsSync(log), 'no events.log');

@@ -585,15 +585,41 @@ public class Director {
 
     // ---------------------------------------------------------------- the Stand-In
 
+    static final long AWAY_IDLE_MILLIS = 3 * 60_000L;
+    static final double AWAY_DISTANCE = 150;
+
+    /**
+     * Why an online cast member counts as away, or null if they're with the others: AFK for 3 minutes, in a
+     * dimension nobody else is in, or 150+ blocks from everyone.
+     */
+    @Nullable
+    String away(CastMember member) {
+        ServerPlayer p = server.getPlayerList().getPlayer(member.id);
+        if (p == null || p.isSpectator()) return null;
+        if (net.minecraft.Util.getMillis() - p.getLastActionTime() > AWAY_IDLE_MILLIS) return "AFK";
+        double nearest = Double.MAX_VALUE;
+        for (ServerPlayer o : server.getPlayerList().getPlayers()) {
+            if (o == p || o.isSpectator()) continue;
+            if (o.level() == p.level()) nearest = Math.min(nearest, o.distanceTo(p));
+        }
+        if (nearest == Double.MAX_VALUE) {
+            boolean anyoneElse = server.getPlayerList().getPlayers().stream().anyMatch(o -> o != p && !o.isSpectator());
+            return anyoneElse ? "in another dimension" : null;
+        }
+        return nearest > AWAY_DISTANCE ? "far away" : null;
+    }
+
     private void considerStandIn() {
         if (server.getPlayerList().getPlayerCount() == 0) return;
         Intensity intensity = data.intensity;
         if (System.currentTimeMillis() - data.lastPerformanceMillis < scaled(intensity.cooldownMillis)) return;
         if (random.nextDouble() > intensity.chancePerCheck) return;
         boolean finaleDue = data.performancesSinceCurtain >= intensity.curtainAfter;
+        // Offline friends, and friends who are online but away (AFK, far off, another dimension): a group playing
+        // together sees it too, not only when someone is missing.
         List<CastMember> candidates = data.cast.values().stream()
                 .filter(CastMember::isCast)
-                .filter(m -> server.getPlayerList().getPlayer(m.id) == null)
+                .filter(m -> server.getPlayerList().getPlayer(m.id) == null || away(m) != null)
                 .filter(m -> m.samples >= intensity.minSamples)
                 .toList();
         if (candidates.isEmpty() && finaleDue && server.getPlayerList().getPlayerCount() >= 2) {
@@ -635,18 +661,20 @@ public class Director {
         }
         if (!member.isCast()) return member.name + " is not in the cast (no consent).";
         boolean online = server.getPlayerList().getPlayer(member.id) != null;
-        // Automatic Stand-Ins only play absent friends. A cued one may play someone who is online (solo testing,
-        // or "two of them" on camera): no fake join/leave or tab row then, since the real one is already listed.
-        if (online && !finale && !forced) return member.name + " is online right now.";
+        // Automatic Stand-Ins only play absent or away friends. A cued one may play someone who is online (solo
+        // testing, or "two of them" on camera): no fake join/leave or tab row then, since the real one is listed.
+        boolean coveringAway = online && !finale && (!forced || away(member) != null);
+        if (coveringAway && away(member) == null) return member.name + " is online and with the others right now.";
         if (server.getPlayerList().getPlayerCount() == 0) return "Nobody is online to watch.";
         if (member.cells.isEmpty()) return "The Understudy hasn't learned where " + member.name + " walks yet.";
 
-        Stage stage = findStage(member, forced ? 8 : 20, forced ? 160 : 80);
+        Stage stage = findStage(member, forced ? 8 : 20, forced ? 160 : 80, coveringAway ? member.id : null);
         if (stage == null) return "No spot " + member.name + " often visits is loaded and out of sight right now.";
 
         UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(stage.level);
         if (body == null) return "Could not create the stand-in.";
         body.setCast(member.id, member.name);
+        if (coveringAway) body.hideFrom(member.id);
         body.moveTo(stage.spawn.getX() + 0.5, stage.spawn.getY(), stage.spawn.getZ() + 0.5, random.nextFloat() * 360F, 0F);
         body.finalizeSpawn(stage.level, stage.level.getCurrentDifficultyAt(stage.spawn), MobSpawnType.COMMAND, null);
         topPaletteBlock(member).ifPresent(b -> body.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(b)));
@@ -663,6 +691,7 @@ public class Director {
         Performance s = new Performance(member, stage.level, body, ticks, duration, latency, stage.route, stage.buildSite);
         s.finale = finale;
         s.memberOnline = online;
+        s.coveringAway = coveringAway;
         boolean canTalk = member.chatConsent && member.lines.size() >= data.intensity.minLines;
         s.linesLeft = canTalk ? 1 + random.nextInt(2) : 0;
         s.nextLineTick = ticks + 300 + random.nextInt(500);
@@ -674,15 +703,15 @@ public class Director {
     private record Stage(ServerLevel level, BlockPos spawn, List<BlockPos> route, @Nullable BlockPos buildSite) {}
 
     @Nullable
-    private Stage findStage(CastMember member, double minDist, double maxDist) {
+    private Stage findStage(CastMember member, double minDist, double maxDist, @Nullable UUID absent) {
         List<int[]> options = new ArrayList<>();
         List<ServerLevel> optionLevels = new ArrayList<>();
         for (Map.Entry<String, Map<Long, int[]>> dim : member.cells.entrySet()) {
             ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(dim.getKey())));
-            if (level == null || level.players().isEmpty()) continue;
+            if (level == null || level.players().stream().allMatch(p -> p.getUUID().equals(absent))) continue;
             for (int[] c : dim.getValue().values()) {
                 BlockPos pos = new BlockPos(c[0], c[1], c[2]);
-                double nearest = nearestPlayerDistance(level, pos);
+                double nearest = nearestPlayerDistance(level, pos, absent);
                 if (nearest < minDist || nearest > maxDist) continue;
                 if (!standable(level, pos)) continue;
                 options.add(c);
@@ -720,9 +749,13 @@ public class Director {
     }
 
     private static double nearestPlayerDistance(ServerLevel level, BlockPos pos) {
+        return nearestPlayerDistance(level, pos, null);
+    }
+
+    private static double nearestPlayerDistance(ServerLevel level, BlockPos pos, @Nullable UUID except) {
         double best = Double.MAX_VALUE;
         for (ServerPlayer p : level.players()) {
-            if (p.isSpectator()) continue;
+            if (p.isSpectator() || p.getUUID().equals(except)) continue;
             best = Math.min(best, Math.sqrt(p.distanceToSqr(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5)));
         }
         return best;
@@ -740,6 +773,10 @@ public class Director {
     private void tickShow(Performance s) {
         if (s.body.isRemoved()) {
             endShow("vanished");
+            return;
+        }
+        if (s.coveringAway && ticks % 40 == 0 && away(s.member) == null) {
+            endShow("the real " + s.member.name + " came back");
             return;
         }
         if (!s.memberOnline && !s.identityDropped && ticks % 100 == 0) {
@@ -1126,6 +1163,7 @@ public class Director {
     private void speak(Performance s, String text) {
         FakeChatPayload payload = new FakeChatPayload(s.member.id, s.member.name, text);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (s.coveringAway && p.getUUID().equals(s.member.id)) continue;
             if (ServerPlayNetworking.canSend(p, FakeChatPayload.TYPE)) ServerPlayNetworking.send(p, payload);
             else p.sendSystemMessage(plainChat(s.member, text));
         }

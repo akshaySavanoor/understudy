@@ -34,6 +34,7 @@ public class UnderstudyEntity extends PathfinderMob {
 
     /** Server-side only. When set, this body exists for exactly one player (Act III scenes). */
     @Nullable private UUID onlyVisibleTo;
+    @Nullable private UUID hiddenFrom;
 
     public UnderstudyEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -86,11 +87,20 @@ public class UnderstudyEntity extends PathfinderMob {
         if (getNavigation() instanceof GroundPathNavigation nav) nav.setCanOpenDoors(false);
     }
 
+    /**
+     * Hides this body from one player: a Stand-In covering for a friend who is online but away is never shown to
+     * that friend, so the impression only works on everyone else.
+     */
+    public void hideFrom(UUID player) {
+        hiddenFrom = player;
+    }
+
     public boolean isPrivate() {
         return onlyVisibleTo != null;
     }
 
     public boolean isVisibleTo(ServerPlayer player) {
+        if (hiddenFrom != null && hiddenFrom.equals(player.getUUID())) return false;
         return onlyVisibleTo == null || onlyVisibleTo.equals(player.getUUID());
     }
 
@@ -130,6 +140,7 @@ public class UnderstudyEntity extends PathfinderMob {
 
     @Override
     public boolean broadcastToPlayer(ServerPlayer player) {
+        if (hiddenFrom != null && hiddenFrom.equals(player.getUUID())) return false;
         if (onlyVisibleTo == null) return super.broadcastToPlayer(player);
         return player.getUUID().equals(onlyVisibleTo);
     }

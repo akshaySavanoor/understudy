@@ -32,6 +32,8 @@ final class Performance {
     boolean finale;
     /** The real player is online (finale only): no fake join/leave or tab row, so two of them can be seen at once. */
     boolean memberOnline;
+    /** Covering for a friend who is online but away (AFK, far, another dimension): ends when they come back. */
+    boolean coveringAway;
     boolean revealed;
     long revealTick;
     /** The borrowed name already "left the game" at the reveal. */
