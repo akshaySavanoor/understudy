@@ -2,7 +2,7 @@
 
 **A Minecraft horror mod that learns your friends, plays them while they're away, and then comes for you.**
 
-Minecraft Java **1.21.1** · **Fabric** · optional **Simple Voice Chat** · version 0.6.0 (alpha)
+Minecraft Java **1.21.1** · **Fabric** · optional **Simple Voice Chat** · version 0.7.0 (alpha)
 
 > You log in to your shared base. *"Sam joined the game."* Sam walks to the farm the way Sam always does,
 > types "ok da" the way Sam always types, adds a few planks to the wall, and logs off.
@@ -217,6 +217,52 @@ it at a suspect up to 32 blocks away. It has a 1-minute cooldown (5 s during the
 | **The Understudy** | It's forced into its true form. In a Stand-In it's caught and rests twice as long. In the hunt it's a hit. A lure's runner vanishes. |
 | **Your real friend** | They glow for 10 s, you hear distant clapping, and the Understudy comes back sooner (in the hunt it heals a hit). |
 
+### Things your friends will deny
+Scares built to survive a Discord call: you saw it, your friend truthfully says it never happened, and you're both right.
+
+| | What happens |
+|---|---|
+| **Split** | You're standing next to Sam. Sam is also over there on the hill, waving at you. The Sam beside you sees nothing. |
+| **Death lie** | Only you read "Sam fell from a high place", and Sam's body is lying over there. Sam is fine. |
+| **False advancement** | Only you read "Sam has made the advancement [We Need to Go Deeper]". Sam has never been to the Nether. |
+| **Compass** | A compass named "Sam" in your inventory, pointing somewhere nobody goes. Follow it: a sign in Sam's words. |
+| **Forgery** | A real sign, or a book signed by Sam in a chest you use, in Sam's own words. Anyone can read it. Sam never wrote it. |
+
+### Cue cards (secret challenges)
+Some nights everyone reads the same line: *"Tonight's programme: watch for your cue."* Most nights nothing comes
+of it. Some nights (more often as the story darkens) one of you gets a **cue**: a secret challenge that opens on
+your screen only, **written from what everyone is doing right now**, so it's never the same list twice:
+
+| Cue | Written when... | To perform it |
+|---|---|---|
+| **Shadow** | a friend just set off somewhere | stay 8–24 blocks behind them for 60 s; if they look at you from closer than 32, blown |
+| **Greeting** | a friend is nearby | crouch at them 4 times within 5 blocks while they watch, then be 24+ blocks away and out of sight within 15 s |
+| **Stare** | a friend is in view range | stand still 10–30 blocks away, let them see you for 2 s, then vanish within 10 s |
+| **Touch** | a friend is nearby | hit them once from behind, then stay unseen for 20 s |
+| **Lure** | you know a place they've never been | get them within 4 blocks of it in 8 minutes, without telling them why |
+| **Isolate** | a friend is with others (Performing stage) | get them alone underground (nobody within 48) for 45 s. Then *it* comes for them. |
+| **Forgery** | a friend has a favourite block | place 6 of it where another friend often goes, without anyone seeing you place one |
+
+Cues are hard, timed and **checked by the server**. They never break builds, kill anyone or take items.
+
+- **Performed:** "Bravo." Diamonds, ender pearls, a golden apple or a totem (by difficulty), XP, and a favour: the
+  Understudy's next big scare passes you by, *or* you choose who it goes after next, *or* it tells you a secret.
+  Rewards wait if your inventory is full; they're never dropped.
+- **Blown:** "The Understudy takes your part. You're next."
+- **Caught:** Spotlight a friend who's mid-cue and you both see **CAUGHT IN THE ACT** (and no applause for it).
+- At dawn everyone sees only a count ("Last night: 1 cue performed, 1 blown"). Names go in the Playbill.
+- `/understudy cues off` opts you out silently: you still see the same programme line, so nobody can tell.
+
+Once any friend might be acting strange for a reward, "it wasn't me" stops settling anything.
+
+### The show
+- **Title cards** at nightfall: "ACT II / Night 4".
+- **Previously on Understudy...** when you join: a vague recap and a promise ("Tonight it plays: Jordan"). It keeps it.
+- **The laugh after the scream:** after a big scare, sometimes you see yourself take a bow from across the field, with
+  applause. Or a friend sees a second you dancing behind your back.
+- **Awards** page in the Playbill: most haunted, most impersonated, best performance, missed their cue.
+- **Event log** in `world/understudy/events.log`: real time, game day and what happened, for editing the video.
+
 ---
 
 ## 2. Requirements
@@ -382,6 +428,10 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 | ☐ | Alex aims a Spotlight at the **real** Sam. | Sam glows, and Alex hears clapping. |
 | ☐ | Both in survival, together. `/understudy cue curtain Sam` | Two Sams, then the hunt. It switches to Sam's or Alex's face and copies their jumps and crouches. Spotlight it to win. |
 | ☐ | Sam goes 100+ blocks away. `/understudy cue haunt Alex left-game`, then `... fake-death` | Only Alex reads "Sam left the game" / "Sam fell from a high place". Sam is fine and never left. |
+| ☐ | Alex and Sam stand together. `/understudy cue haunt Alex split` | Alex sees Sam waving from 20–40 blocks away. The Sam beside Alex sees nothing. |
+| ☐ | `/understudy cue haunt Alex advancement`, then `compass`, then `forgery` | A fake advancement for Sam (only Alex); a compass named Sam; a real sign or book in Sam's words. |
+| ☐ | Sam stands 3 blocks from Alex. `/understudy cue dare Alex greeting` | Only Alex gets the card. Crouch 4 times while Sam looks, then run out of sight: "Bravo." and diamonds. |
+| ☐ | `/understudy cue dare Alex touch`, and Alex hits Sam while Sam is facing Alex. | "Cue blown". "The Understudy takes your part." |
 | ☐ | Leave it on `standard` for a normal play session without cues. | Things happen by themselves, slowly, over days. Use `/understudy dread` to see each player's tension. |
 
 ---
@@ -398,6 +448,9 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 | `/understudy consent voice on` / `off` | Allow voice clips. `off` deletes every clip. |
 | `/understudy consent voice self` | Keep voice clips, but only ever play them back to you. `on` shares them again. |
 | `/understudy status` | What is stored about you |
+| `/understudy cues on` / `off` | Allow or refuse secret cue cards (nobody else is told) |
+| `/understudy card` | Read your current cue card again |
+| `/understudy card choose <name>` | Your "Director's choice" reward: the Understudy goes after `<name>` next |
 | `/understudy forget me` | Delete everything about you, remove your name from the Playbill, and leave the cast |
 
 **Operators ("stage manager")**: the replies are visible only to you, so friends don't know you cued anything.
@@ -409,11 +462,14 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 | `/understudy cue lure <target> <name>` | `<name>` calls `<target>` over to one of `<name>`'s places, then an ambush |
 | `/understudy cue trap <target> <collapse\|ore\|lightsout\|sealed>` | A trap on `<target>` now |
 | `/understudy cue echo <target>` | Their footsteps follow them for a while |
-| `/understudy cue haunt <target> <scare>` | Any scare the tension director knows, now: `steps`, `knock`, `chest`, `torch`, `whisper`, `evidence`, `voice`, `left-game`, `notes`, `echo`, `hiss`, `touch`, `fake-death`, `fumble`, `watch`, `flicker`, `mirror`, `lights-out`, `behind-you`, `follower`, `lure`, `collapse`, `ore`, `sealed` |
+| `/understudy cue haunt <target> <scare>` | Any scare the tension director knows, now: `steps`, `knock`, `chest`, `torch`, `whisper`, `evidence`, `voice`, `left-game`, `notes`, `echo`, `hiss`, `touch`, `fake-death`, `fumble`, `watch`, `flicker`, `mirror`, `lights-out`, `behind-you`, `follower`, `lure`, `collapse`, `ore`, `sealed`, `split`, `advancement`, `compass`, `forgery` |
+| `/understudy cue dare <player> [shadow\|greeting\|stare\|touch\|lure\|isolate\|forgery]` | Write `<player>` a cue card now, from the current situation. Leave out the kind to pick one that fits. |
+| `/understudy cue comedy <target>` | The comedy beat now: a bow, or a dance behind their back |
 | `/understudy cue bed <target> <occupied\|monsters\|wake\|steal>` | `steal` takes their bed now. The others happen the next time they try to sleep at night. |
 | `/understudy dread [player]` | Each player's hidden dread (0–100), their phase (quiet, build, peak, silence) and what's next |
 | `/understudy cue curtain <name>` | Run the finale (the hunt) now |
-| `/understudy cue end` | Stop the Stand-In, scene or hunt that's running |
+| `/understudy cue end` | Stop the Stand-In, scene, hunt, private scenes and running cues |
+| `/understudy fairplay on\|off` | Tell minimap mods (Xaero's) to hide entity radar and cave mode (default on) |
 | `/understudy intensity subtle\|standard\|creator` | How soon and how often everything happens |
 | `/understudy danger off\|hurts\|lethal` | How dangerous it is (default `lethal`) |
 | `/understudy rounds <n>` | Finale wins needed for the true ending (default 3) |
@@ -479,13 +535,17 @@ more damage, more speed.
 - On Aternos: set `port = -1` in Simple Voice Chat's server config.
 - Without Simple Voice Chat, all voice features are skipped and everything else works.
 
-**Chat in any language.** The learner doesn't understand language; it only recombines words that player typed:
-- Kannada or Hindi script, and Hinglish or Kanglish in English letters;
-- shortcuts like `wru`, `brb`, `ok da`, and emojis.
+**Chat in any language.** It doesn't understand language and never invents sentences: it replays a friend's
+own lines word for word (Kannada or Hindi script, Hinglish, `wru`, `ok da`, emojis), or fills one of their own
+habits with your name ("alex come here", "alex??").
 
-Replies mostly reuse the player's own short lines ("ok", "wait", "brb"), so they sound natural. Languages
-without spaces (Chinese, Japanese) replay whole lines. Lures use lines that **worked** before, so they sound
-exactly like that friend calling you.
+**It says the right thing at the right time.** Every line and clip remembers *when* it was said: a greeting
+(just after joining), an answer (right after someone else spoke), danger (hurt, a mob close, low health), or a call
+that made someone come over. Replays pick the kind that fits the moment, and prefer words **you never heard the
+first time**. Nobody ever hears the same replay twice; it would rather stay silent than repeat itself.
+
+**It gets worse.** As the story darkens its voice slows and muffles, then cuts off mid-word, then stutters.
+Chat starts slipping in your name, or a word repeated ("wait wait wait").
 
 **Discord.** You can't stop friends from checking on Discord, so it plays around it:
 - it strikes when you're alone;

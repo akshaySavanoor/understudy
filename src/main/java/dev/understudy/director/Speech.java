@@ -204,6 +204,10 @@ public final class Speech {
         for (ServerPlayer p : listeners) {
             if (!p.getUUID().equals(member.id)) who.put(p.getUUID(), p.getGameProfile().getName());
         }
+        // A scene that plays you to yourself (solo, or "two of you"): you are the audience.
+        if (who.isEmpty()) {
+            for (ServerPlayer p : listeners) who.put(p.getUUID(), p.getGameProfile().getName());
+        }
         if (who.isEmpty()) return null;
         Set<String> names = new HashSet<>();
         for (CastMember m : director.data().cast.values()) names.add(m.name);

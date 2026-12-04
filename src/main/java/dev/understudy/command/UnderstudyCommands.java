@@ -125,7 +125,7 @@ public final class UnderstudyCommands {
                                         "Their footsteps will follow them for a while."))))
                         .then(literal("end").executes(c -> {
                             director(c).splitCast().end("cut by stage manager");
-                            director(c).cues().cancelAll();
+                            director(c).cutScenes();
                             director(c).endShow("cut by stage manager");
                             c.getSource().sendSuccess(() -> Component.literal("Curtain."), false);
                             return 1;

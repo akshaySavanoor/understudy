@@ -1113,6 +1113,12 @@ public class Director {
         return java.util.Arrays.stream(Insomnia.Kind.values()).map(Insomnia.Kind::id).toList();
     }
 
+    /** Stage manager's "cue end": private scenes and running cues stop too. */
+    public void cutScenes() {
+        contradictions.end();
+        cues.cancelAll();
+    }
+
     /** Stage-manager cue: the comedy beat (a bow, or a dance behind their back). */
     @Nullable
     public String cueComedy(ServerPlayer target) {

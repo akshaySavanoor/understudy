@@ -57,7 +57,7 @@ public final class Programme {
     /** Once per night, a title card for everyone online. */
     void nightfall(long night) {
         UnderstudyData data = director.data();
-        if (data.lastTitledNight == night) return;
+        if (data.lastTitledNight == night || director.huntActive()) return;
         data.lastTitledNight = night;
         data.setDirty();
         String act = act();

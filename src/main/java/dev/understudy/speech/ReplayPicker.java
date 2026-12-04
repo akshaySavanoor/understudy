@@ -16,7 +16,8 @@ import java.util.random.RandomGenerator;
  *   <li>a GENERAL one no listener heard</li>
  *   <li>only with {@code allowHeard}: the wanted role, then GENERAL, heard by as few listeners as possible</li>
  * </ol>
- * Other roles are never used as stand-ins for the wanted one (a greeting doesn't answer anything).
+ * Other roles are never used as stand-ins for a specific wanted role (a greeting doesn't answer anything), but plain
+ * chatter (GENERAL) may fall back to answers, then greetings.
  */
 public final class ReplayPicker {
     private ReplayPicker() {}
@@ -33,9 +34,14 @@ public final class ReplayPicker {
         if (listeners.isEmpty() || candidates.isEmpty()) return null;
         T best = unheard(candidates, listeners, wanted, random);
         if (best == null && wanted != LineRole.GENERAL) best = unheard(candidates, listeners, LineRole.GENERAL, random);
+        // Plain chatter can be anything they said in conversation: an answer or a hello still sounds like them.
+        if (best == null && wanted == LineRole.GENERAL) best = unheard(candidates, listeners, LineRole.ANSWER, random);
+        if (best == null && wanted == LineRole.GENERAL) best = unheard(candidates, listeners, LineRole.GREETING, random);
         if (best != null || !allowHeard) return best;
         best = leastHeard(candidates, listeners, wanted, random);
         if (best == null && wanted != LineRole.GENERAL) best = leastHeard(candidates, listeners, LineRole.GENERAL, random);
+        if (best == null && wanted == LineRole.GENERAL) best = leastHeard(candidates, listeners, LineRole.ANSWER, random);
+        if (best == null && wanted == LineRole.GENERAL) best = leastHeard(candidates, listeners, LineRole.GREETING, random);
         return best;
     }
 

@@ -522,8 +522,11 @@ function itemCount(bot, name) { return bot.bot.inventory.items().filter(i => i.n
 
 test('v07:fairplay (minimap code on join)', async () => {
     const all = A.chat.map(c => c.text).join(' | ');
-    check(/theatre is open/i.test(all), 'no fair-play line in Alex chat: ' + all.slice(0, 300));
-    return 'join line present';
+    const raw = A.packets.filter(p => /chat/.test(p.name)).map(p => JSON.stringify(p.data)).find(j => /theatre/i.test(j));
+    check(/theatre is open/i.test(all) || raw, 'no fair-play line for Alex: ' + all.slice(0, 200)
+        + ' | chat packets: ' + A.packets.filter(p => /chat/.test(p.name)).slice(0, 3).map(p => p.name + JSON.stringify(p.data).slice(0, 150)).join(' ; '));
+    check(!raw || /\u00a7|§/.test(raw), 'fair-play code missing from the line: ' + raw);
+    return 'join line present' + (raw ? ': ' + raw.slice(0, 160) : '');
 });
 
 test('v07:book on screen (full inventory: opened, never dropped)', async () => {
@@ -612,7 +615,7 @@ test('v07:compass named after Sam (and a sign where it points)', async () => {
     const out = await cue('cue haunt Alex compass', 1500);
     const compass = await A.waitUntil(() => A.bot.inventory.items().find(i => i.name === 'compass'), 3000);
     check(compass, 'no compass. Console: ' + out);
-    let detail = `compass "${compass.customName || compass.displayName}"`;
+    let detail = `compass ${JSON.stringify(compass.customName || compass.displayName).slice(0, 120)}`;
     const lt = (compass.components || []).find(c => /lodestone/.test(c.type));
     const loc = lt && lt.data && (lt.data.globalPosition || lt.data.target || {}).location;
     if (loc) {
@@ -709,6 +712,7 @@ test('v07:nightfall title card + event log', async () => {
     await S.cmd('time set ' + (24000 * 7 + 14000), 3000);
     const card = await A.waitUntil(() => titlesSince(A, t).find(x => /ACT/.test(x)), 4000);
     await S.cmd('time set 1000', 1500);
+    await cue('cue end', 500);   // nightfall may have handed someone a cue: don't let it leak into later tests
     check(card, 'no title card. titles: ' + titlesSince(A, t));
     const log = path.join(__dirname, 'server', 'world', 'understudy', 'events.log');
     check(fs.existsSync(log), 'no events.log');
