@@ -11,7 +11,7 @@ const { Vec3 } = require('vec3');
 const ROOT = __dirname;
 const SERVER = path.join(ROOT, 'server');
 const JAVA = path.join(ROOT, '..', '..', '.tools', 'jdk-21.0.13.1+2', 'Contents', 'Home', 'bin', 'java');
-const PORT = 25599;
+const PORT = Number(process.env.UNDERSTUDY_BOT_PORT || 25599);
 const VERSION = '1.21.1';
 const mcData = require('minecraft-data')(VERSION);
 
@@ -37,11 +37,14 @@ class Server {
         for (const f of fs.readdirSync(path.join(SERVER, 'mods'))) {
             if (f.startsWith('understudy-')) fs.rmSync(path.join(SERVER, 'mods', f));
         }
-        fs.copyFileSync(this.jar, path.join(SERVER, 'mods', path.basename(this.jar)));
+        fs.copyFileSync(this.jar, path.join(SERVER, 'mods', 'understudy-under-test.jar'));
         fs.writeFileSync(path.join(SERVER, 'eula.txt'), 'eula=true\n');
         fs.writeFileSync(path.join(SERVER, 'ops.json'), '[]');
         fs.writeFileSync(path.join(SERVER, 'server.properties'), [
-            'online-mode=false', `server-port=${PORT}`, 'level-type=minecraft\\:flat', 'generate-structures=false',
+            'online-mode=false', 'server-ip=127.0.0.1', `server-port=${PORT}`, 'level-type=minecraft\\:flat', 'generate-structures=false',
+            'generator-settings='+JSON.stringify({biome:'minecraft:plains',layers:[
+                {block:'minecraft:bedrock',height:1},{block:'minecraft:dirt',height:2},{block:'minecraft:grass_block',height:1}
+            ],structure_overrides:[]}),
             'spawn-protection=0', 'view-distance=6', 'simulation-distance=6', 'difficulty=easy', 'spawn-monsters=false',
             'spawn-animals=false', 'spawn-npcs=false', 'enforce-secure-profile=false', 'max-players=8', 'level-seed=1',
             'motd=Understudy bot tests', 'sync-chunk-writes=false', 'enable-command-block=false',
@@ -66,7 +69,10 @@ class Server {
         this.proc.stdout.on('data', onData);
         this.proc.stderr.on('data', onData);
         this.exited = new Promise(r => this.proc.on('exit', r));
-        await this.waitFor(/Done \(/, 240000);
+        await Promise.race([
+            this.waitFor(/Done \(/, 240000),
+            this.exited.then(code => { throw new Error('server exited before startup, status '+code); })
+        ]);
     }
 
     waitFor(re, ms = 10000) {
@@ -97,7 +103,10 @@ class Server {
         if (!this.proc) return;
         this.proc.stdin.write('stop\n');
         await Promise.race([this.exited, sleep(30000)]);
-        if (this.proc.exitCode === null) this.proc.kill('SIGKILL');
+        if (this.proc.exitCode === null && this.proc.signalCode === null) {
+            this.proc.kill('SIGKILL');
+            await this.exited;
+        }
     }
 }
 

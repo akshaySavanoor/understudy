@@ -138,10 +138,9 @@ public final class UnderstudyCommands {
                 .then(literal("season").requires(s -> s.hasPermission(2)).executes(UnderstudyCommands::season))
                 .then(literal("enabled").requires(s -> s.hasPermission(2))
                         .then(argument("value", BoolArgumentType.bool()).executes(c -> {
-                            UnderstudyData data = director(c).data();
-                            data.enabled = BoolArgumentType.getBool(c, "value");
-                            data.setDirty();
-                            c.getSource().sendSuccess(() -> Component.literal("Understudy " + (data.enabled ? "enabled." : "disabled.")), false);
+                            boolean enabled = BoolArgumentType.getBool(c, "value");
+                            director(c).setEnabled(enabled);
+                            c.getSource().sendSuccess(() -> Component.literal("Understudy " + (enabled ? "enabled." : "disabled.")), false);
                             return 1;
                         }))));
     }
@@ -334,6 +333,7 @@ public final class UnderstudyCommands {
             // From the console: everyone, in the dimension where most players are.
             Map<net.minecraft.world.level.Level, List<ServerPlayer>> byLevel = new java.util.HashMap<>();
             for (ServerPlayer p : d.server().getPlayerList().getPlayers()) {
+                if (p.isCreative() || p.isSpectator() || !p.isAlive()) continue;
                 byLevel.computeIfAbsent(p.level(), k -> new java.util.ArrayList<>()).add(p);
             }
             group = byLevel.values().stream().max(java.util.Comparator.comparingInt(List::size)).orElse(List.of());
@@ -343,7 +343,7 @@ public final class UnderstudyCommands {
             c.getSource().sendFailure(Component.literal(error));
             return 0;
         }
-        c.getSource().sendSuccess(() -> Component.literal("The lights are starting to flicker. The Unmasking begins."), true);
+        c.getSource().sendSuccess(() -> Component.literal("The lights are starting to flicker. The Unmasking begins."), false);
         return 1;
     }
 }

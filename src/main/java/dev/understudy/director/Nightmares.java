@@ -104,6 +104,7 @@ final class Nightmares {
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-r, -3, -r), center.offset(r, 3, r))) {
+            if (!level.isLoaded(p)) continue;
             BlockState s = level.getBlockState(p);
             if (s.getBlock() instanceof DoorBlock door && door.type().canOpenByHand()
                     && s.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER && !s.getValue(DoorBlock.OPEN)) {
@@ -137,10 +138,11 @@ final class Nightmares {
         Vec3 at = Vec3.atCenterOf(pos);
         for (BlockPos h : halves) p.connection.send(new ClientboundBlockEventPacket(h, block, 1, 1));
         Stagecraft.soundFor(p, SoundEvents.CHEST_OPEN, SoundSource.BLOCKS, at, 0.5F, 0.9F);
-        director.schedule(30 + random.nextInt(30), () -> {
+        director.scheduleCleanup(30 + random.nextInt(30), () -> {
             ServerPlayer v = director.server().getPlayerList().getPlayer(id);
             if (v == null || v.level() != level) return;
             for (BlockPos h : halves) v.connection.send(new ClientboundBlockEventPacket(h, block, 1, 0));
+            if (!director.running()) return;
             Stagecraft.soundFor(v, SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, at, 0.5F, 0.9F);
         });
         return null;
@@ -165,8 +167,9 @@ final class Nightmares {
                 ServerPlayer v = director.server().getPlayerList().getPlayer(id);
                 if (v == null || v.level() != level) return;
                 for (BlockPos l : lights) {
-                    if (step[1] == 1) Stagecraft.resend(v, level, l);
-                    else v.connection.send(new ClientboundBlockUpdatePacket(l, Blocks.AIR.defaultBlockState()));
+                    if (step[1] == 1) director.illusions().dispel(id, v, l);
+                    else if (level.isLoaded(l) && Stagecraft.isLight(level.getBlockState(l)))
+                        director.illusions().show(v, l, Blocks.AIR.defaultBlockState());
                 }
                 if (step[1] == 0) Stagecraft.soundFor(v, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, Vec3.atCenterOf(lights.get(0)), 0.15F, 1.8F);
             });

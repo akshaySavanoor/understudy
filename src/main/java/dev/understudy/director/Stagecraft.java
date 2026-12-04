@@ -46,6 +46,11 @@ public final class Stagecraft {
         return false;
     }
 
+    /** Terrain-changing scares also protect isolated player placements. */
+    public static boolean protectedBuild(UnderstudyData data, ServerLevel level, BlockPos pos) {
+        return data.bases.anyPlacementNear(level.dimension().location().toString(), pos) || inBaseZone(data, level, pos);
+    }
+
     /** Beds, chests, furnaces, signs and other blocks with contents or a job, crafting tables, doors: a base. */
     static boolean isImportant(net.minecraft.world.level.block.Block block) {
         return block instanceof net.minecraft.world.level.block.EntityBlock
@@ -56,7 +61,9 @@ public final class Stagecraft {
     }
 
     static boolean nearSpawn(ServerLevel level, BlockPos pos) {
-        return level.dimension() == Level.OVERWORLD && level.getSharedSpawnPos().closerThan(pos, SPAWN_RADIUS);
+        if (level.dimension() != Level.OVERWORLD) return false;
+        BlockPos spawn = level.getSharedSpawnPos();
+        return Math.hypot(spawn.getX() - pos.getX(), spawn.getZ() - pos.getZ()) <= SPAWN_RADIUS;
     }
 
     /** No other (non-spectator) player within {@link #ALONE_RADIUS}: nobody nearby can confirm what they saw. */
@@ -73,7 +80,7 @@ public final class Stagecraft {
     }
 
     /** Can this player be targeted by anything that hurts? */
-    static boolean vulnerable(ServerPlayer player) {
+    public static boolean vulnerable(ServerPlayer player) {
         return !player.isSpectator() && !player.isCreative() && player.isAlive();
     }
 
@@ -111,7 +118,7 @@ public final class Stagecraft {
     static java.util.List<BlockPos> lightsNear(Level level, BlockPos center, int radius) {
         java.util.List<BlockPos> lights = new java.util.ArrayList<>();
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-radius, -8, -radius), center.offset(radius, 8, radius))) {
-            if (isLight(level.getBlockState(p))) lights.add(p.immutable());
+            if (level.isLoaded(p) && isLight(level.getBlockState(p))) lights.add(p.immutable());
         }
         return lights;
     }

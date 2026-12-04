@@ -59,6 +59,7 @@ public final class Traps {
     private final Map<UUID, Long> lastHauntMillis = new HashMap<>();
     private final Map<UUID, Integer> dangerousThisSession = new HashMap<>();
     private final Map<UUID, Victim> victims = new HashMap<>();
+    private long collapseGeneration;
     @Nullable private Bait bait;
 
     private record Victim(long untilTick, boolean lethal) {}
@@ -97,10 +98,6 @@ public final class Traps {
 
     // ---------------------------------------------------------------- eligibility
 
-    void onPlayerJoined(UUID id) {
-        dangerousThisSession.remove(id);
-    }
-
     /** Alone, played long enough, not near spawn, and not haunted recently. Forced cues skip all of that. */
     boolean canHaunt(ServerPlayer player) {
         if (!Stagecraft.vulnerable(player) || !Stagecraft.alone(player)) return false;
@@ -128,8 +125,7 @@ public final class Traps {
         if (!target.onGround()) return target.getGameProfile().getName() + " isn't standing on the ground.";
         Plan plan = planCollapse(level, floorUnder(target), lethal, forced);
         if (plan == null) return "There's no natural floor with a " + MIN_DROP + "-" + (lethal ? MAX_LETHAL_DROP : MAX_SAFE_DROP)
-                + " block drop under " + target.getGameProfile().getName() + " (and nothing is ever broken near builds"
-                + (forced ? ")." : " or spawn).");
+                + " block drop under " + target.getGameProfile().getName() + " (builds and spawn are protected).";
         execute(level, plan, target, lethal);
         dangerousThisSession.merge(target.getUUID(), 1, Integer::sum);
         note(target, null, "the floor gave way (" + plan.drop() + " blocks)");
@@ -153,8 +149,8 @@ public final class Traps {
         List<BlockPos> toBreak = new ArrayList<>();
         int drop = 0;
         for (BlockPos top : floor) {
-            if (Stagecraft.inBaseZone(director.data(), level, top)) return null;
-            if (!forced && Stagecraft.nearSpawn(level, top)) return null;
+            if (Stagecraft.protectedBuild(director.data(), level, top)) return null;
+            if (!level.isLoaded(top) || Stagecraft.nearSpawn(level, top)) return null;
             BlockPos cur = top;
             int thickness = 0;
             while (thickness < 2 && Stagecraft.isNatural(level.getBlockState(cur))) {
@@ -177,8 +173,9 @@ public final class Traps {
     }
 
     private static boolean open(ServerLevel level, BlockPos pos) {
+        if (!level.isLoaded(pos)) return false;
         BlockState s = level.getBlockState(pos);
-        return level.isLoaded(pos) && s.getFluidState().isEmpty() && s.getCollisionShape(level, pos).isEmpty();
+        return s.getFluidState().isEmpty() && s.getCollisionShape(level, pos).isEmpty();
     }
 
     /** No lava, no water to make it pointless, no void, nothing cheap. */
@@ -208,12 +205,16 @@ public final class Traps {
             });
         }
         UUID id = target.getUUID();
-        director.schedule(16, () -> {
-            for (int i = 0; i < blocks.size(); i++) {
-                BlockPos pos = blocks.get(i);
-                level.destroyBlockProgress(breakerBase - i, pos, -1);
-                if (Stagecraft.isNatural(level.getBlockState(pos))) level.destroyBlock(pos, false);
-            }
+        long generation = collapseGeneration;
+        director.scheduleCleanup(16, () -> {
+            for (int i = 0; i < blocks.size(); i++) level.destroyBlockProgress(breakerBase - i, blocks.get(i), -1);
+            if (generation != collapseGeneration || !director.running() || director.unmaskingActive()
+                    || director.danger() == dev.understudy.data.Danger.OFF || target.level() != level
+                    || !Stagecraft.vulnerable(target) || director.server().getPlayerList().getPlayer(id) != target) return;
+            if (blocks.stream().anyMatch(pos -> !level.isLoaded(pos) || Stagecraft.nearSpawn(level, pos)
+                    || Stagecraft.protectedBuild(director.data(), level, pos)
+                    || !Stagecraft.isNatural(level.getBlockState(pos)))) return;
+            for (BlockPos pos : blocks) level.destroyBlock(pos, false);
             if (follow && !target.isRemoved() && target.level() == level) {
                 Plan now = planCollapse(level, floorUnder(target), lethal, true);
                 if (now != null) {
@@ -243,7 +244,8 @@ public final class Traps {
             return true;
         }
         victims.remove(player.getUUID());
-        if (v.lethal() || player.getHealth() - amount >= SAFE_FALL_HEALTH) return true;
+        if (director.danger() == dev.understudy.data.Danger.OFF) return false;
+        if (v.lethal() && director.lethalTraps() || player.getHealth() - amount >= SAFE_FALL_HEALTH) return true;
         if (player.getHealth() > SAFE_FALL_HEALTH) player.setHealth(SAFE_FALL_HEALTH);
         return false;
     }
@@ -287,13 +289,15 @@ public final class Traps {
         for (Direction d : dirs) {
             for (int h = 0; h <= 1; h++) {
                 BlockPos wall = stand.relative(d).above(h);
-                if (Stagecraft.isNatural(level.getBlockState(wall)) && !Stagecraft.inBaseZone(director.data(), level, wall)) return wall;
+                if (level.isLoaded(wall) && Stagecraft.isNatural(level.getBlockState(wall))
+                        && !Stagecraft.protectedBuild(director.data(), level, wall)) return wall;
             }
         }
         return null;
     }
 
     void tick() {
+        if (director.ticks() % 20 == 0) victims.values().removeIf(v -> director.ticks() > v.untilTick());
         Bait b = bait;
         if (b == null) return;
         ServerPlayer target = director.server().getPlayerList().getPlayer(b.targetId);
@@ -335,10 +339,10 @@ public final class Traps {
 
     void onPlayerLeft(UUID id) {
         if (bait != null && bait.targetId.equals(id)) endBait(null, "they left");
-        victims.remove(id);
     }
 
     void end() {
+        collapseGeneration++;
         if (bait != null) endBait(director.server().getPlayerList().getPlayer(bait.targetId), "cut");
     }
 
@@ -359,7 +363,8 @@ public final class Traps {
             BlockPos pos = out.get(i);
             director.schedule(i * 6, () -> {
                 ServerPlayer t = director.server().getPlayerList().getPlayer(id);
-                if (t == null || t.level() != level) return;
+                if (t != target || t.level() != level || !level.isLoaded(pos)
+                        || !Stagecraft.isLight(level.getBlockState(pos))) return;
                 director.illusions().show(t, pos, Blocks.AIR.defaultBlockState());
                 Stagecraft.soundFor(t, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, Vec3.atCenterOf(pos), 0.25F, 1.5F);
             });
@@ -391,11 +396,13 @@ public final class Traps {
             Vec3 dir = point.pos().subtract(here).normalize();
             if (look.dot(dir) > 0.2) continue;   // it happens behind them
             BlockPos center = BlockPos.containing(point.pos()).above();
-            if (Stagecraft.inBaseZone(director.data(), level, center)) continue;
-            if (!forced && Stagecraft.nearSpawn(level, center)) continue;
+            if (Stagecraft.protectedBuild(director.data(), level, center)) continue;
+            if (Stagecraft.nearSpawn(level, center)) continue;
             if (openCount(level, center) > 40) continue;   // a cave room, not a tunnel: can't be sealed
             List<BlockPos> fill = new ArrayList<>();
             for (BlockPos p : BlockPos.betweenClosed(center.offset(-1, -1, -1), center.offset(1, 1, 1))) {
+                if (!level.isLoaded(p) || Stagecraft.nearSpawn(level, p)
+                        || Stagecraft.protectedBuild(director.data(), level, p)) continue;
                 BlockState s = level.getBlockState(p);
                 if (!s.isAir() || level.getBrightness(LightLayer.SKY, p) > 0) continue;
                 if (Vec3.atCenterOf(p).distanceTo(target.getEyePosition()) < 3.5) continue;
@@ -415,7 +422,7 @@ public final class Traps {
     private static int openCount(ServerLevel level, BlockPos center) {
         int n = 0;
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-2, -2, -2), center.offset(2, 2, 2))) {
-            if (level.getBlockState(p).isAir()) n++;
+            if (!level.isLoaded(p) || level.getBlockState(p).isAir()) n++;
         }
         return n;
     }
@@ -423,6 +430,7 @@ public final class Traps {
     private static BlockState commonNatural(ServerLevel level, BlockPos center) {
         Map<Block, Integer> counts = new HashMap<>();
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-2, -2, -2), center.offset(2, 2, 2))) {
+            if (!level.isLoaded(p)) continue;
             BlockState s = level.getBlockState(p);
             if (Stagecraft.isNatural(s)) counts.merge(s.getBlock(), 1, Integer::sum);
         }

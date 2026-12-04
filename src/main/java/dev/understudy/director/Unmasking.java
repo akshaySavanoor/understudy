@@ -87,7 +87,7 @@ public final class Unmasking {
     static final float DRAIN = 1;
     /** Health after a blackout: three hearts. */
     static final float BLACKOUT_HEALTH = 6;
-    /** Danger off: nothing in the Unmasking takes you below one heart. */
+    /** The regular drain stops at one heart. Clone attacks can trigger a blackout. */
     static final float SAFE_HEALTH = 2;
     static final int LIGHT_RADIUS = 10;
     static final int MAX_LIGHTS = 24;
@@ -100,6 +100,7 @@ public final class Unmasking {
     private final boolean forced;
     final Set<UUID> participants = new LinkedHashSet<>();
     private final Set<UUID> blackedOut = new HashSet<>();
+    private final Map<UUID, Long> panicUntil = new HashMap<>();
     private final Map<UUID, Long> nextBeat = new HashMap<>();
     /** Lights currently "out" on each viewer's screen (restored between beats and at the end). */
     private final Map<UUID, List<BlockPos>> lightsOut = new HashMap<>();
@@ -280,6 +281,7 @@ public final class Unmasking {
             int bpm = phase == Phase.WARNING
                     ? Heartbeat.warningBpm(now - startTick, WARNING_TICKS)
                     : Heartbeat.bpm(body == null ? Double.MAX_VALUE : p.distanceTo(body), p.getHealth());
+            if (now < panicUntil.getOrDefault(p.getUUID(), 0L)) bpm = Heartbeat.PANIC_BPM;
             long gap = Heartbeat.beatTicks(bpm);
             nextBeat.put(p.getUUID(), now + gap);
             if (phase == Phase.BOW) continue;
@@ -291,7 +293,9 @@ public final class Unmasking {
     private void beat(ServerPlayer p, int bpm, long gap) {
         Stagecraft.soundFor(p, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, p.position(),
                 bpm >= 110 ? 1.0F : 0.7F, bpm >= 110 ? 1.2F : 1.0F);
-        p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 60, 0, false, false));
+        int pressure = darkPressure(director.ticks());
+        p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 60 + 20 * pressure, 0, false, false));
+        if (pressure >= 2) p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 25, 0, false, false));
         if (bpm >= 100) p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 3, 0, false, false));
         if (director.ticks() % 100 < gap) refreshLights(p);
         List<BlockPos> lights = lightsNear.getOrDefault(p.getUUID(), List.of());
@@ -391,6 +395,9 @@ public final class Unmasking {
         UnderstudyEntity e = body;
         if (e == null) return;
         if (now >= endTick) {
+            if (director.danger() == Danger.OFF) {
+                for (ServerPlayer p : alive) if (!blackedOut.contains(p.getUUID())) blackout(p);
+            }
             end(false, "time ran out");
             return;
         }
@@ -418,20 +425,32 @@ public final class Unmasking {
             e.getNavigation().stop();
             return;
         }
-        if (now % 10 == 0) e.getNavigation().moveTo(target, 1.1);
+        if (now % 10 == 0) {
+            double speed = darkPressure(now) >= 3 ? 1.55 : 1.1;
+            e.getNavigation().moveTo(target, speed);
+        }
         e.getLookControl().setLookAt(target, 30F, 30F);
         if (e.distanceTo(target) <= 2.3 && now >= nextAttack) {
             nextAttack = now + 24;
             e.swing(InteractionHand.MAIN_HAND);
-            e.doHurtTarget(target);
+            if (director.danger() == Danger.OFF) {
+                target.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 24, 0, false, false));
+                panicUntil.put(target.getUUID(), now + 40);
+                nextBeat.put(target.getUUID(), now);
+            } else e.doHurtTarget(target);
         }
     }
 
+    private int darkPressure(long now) {
+        if (director.danger() != Danger.OFF || phase != Phase.ACTIVE || now < drainPausedUntil) return 0;
+        return Heartbeat.pressureLevel(now - Math.max(lastExposure, drainPausedUntil));
+    }
+
     private void tickDrain(long now, List<ServerPlayer> alive) {
-        if (now < drainPausedUntil || now < nextDrain) return;
+        if (director.danger() == Danger.OFF || now < drainPausedUntil || now < nextDrain) return;
         nextDrain = now + Heartbeat.drainInterval(now - lastExposure);
         for (ServerPlayer p : alive) {
-            if (director.danger() == Danger.OFF && p.getHealth() - DRAIN < SAFE_HEALTH) continue;
+            if (p.getHealth() - DRAIN < SAFE_HEALTH) continue;
             p.hurt(p.damageSources().magic(), DRAIN);
         }
     }
@@ -497,7 +516,7 @@ public final class Unmasking {
 
     void onSpotlight(ServerPlayer accuser) {
         UnderstudyEntity e = body;
-        if (e == null || phase != Phase.ACTIVE) return;
+        if (e == null || phase != Phase.ACTIVE || !participants.contains(accuser.getUUID())) return;
         long now = director.ticks();
         boolean fresh = !exposed();
         exposedUntil = now + EXPOSED_TICKS;
@@ -516,7 +535,7 @@ public final class Unmasking {
             e.setGlowingTag(true);
             level.playSound(null, e.blockPosition(), SoundEvents.WARDEN_ROAR, SoundSource.HOSTILE, 2.0F, 1.6F);
             for (ServerPlayer p : players()) {
-                if (Stagecraft.vulnerable(p)) p.heal(EXPOSURE_HEAL);
+                if (Stagecraft.vulnerable(p) && director.danger() != Danger.OFF) p.heal(EXPOSURE_HEAL);
                 p.displayClientMessage(Component.literal("EXPOSED. Hit it now!").withStyle(ChatFormatting.GOLD), true);
             }
         }
@@ -525,6 +544,7 @@ public final class Unmasking {
 
     /** The light on a real friend: they're blinded, and it changes faces on the next dark beat. */
     void onWrongSpotlight(ServerPlayer accuser, ServerPlayer accused) {
+        if (!participants.contains(accuser.getUUID()) || !participants.contains(accused.getUUID())) return;
         accused.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false));
         swapPending = true;
         accuser.displayClientMessage(Component.literal("That was the real " + accused.getGameProfile().getName() + ".")
@@ -538,7 +558,8 @@ public final class Unmasking {
      */
     boolean onHit(DamageSource source, float amount) {
         UnderstudyEntity e = body;
-        if (e == null || phase != Phase.ACTIVE) return false;
+        if (e == null || phase != Phase.ACTIVE || !(source.getEntity() instanceof ServerPlayer attacker)
+                || !Stagecraft.vulnerable(attacker) || !participants.contains(attacker.getUUID())) return false;
         if (!exposed()) {
             level.playSound(null, e.blockPosition(), SoundEvents.SHIELD_BLOCK, SoundSource.HOSTILE, 0.6F, 0.5F);
             return false;
@@ -586,17 +607,13 @@ public final class Unmasking {
     // ---------------------------------------------------------------- blackouts
 
     /**
-     * A participant is about to take damage. A would-be death becomes a blackout (or, with danger off, nothing takes
-     * them below one heart).
+     * In damaging modes a participant’s would-be death becomes a blackout. Danger off leaves vanilla damage alone.
      * @return false to cancel the damage
      */
     boolean allowDamage(ServerPlayer p, float amount) {
-        if (phase == Phase.OVER || !participants.contains(p.getUUID())) return true;
-        if (director.danger() == Danger.OFF) {
-            if (p.getHealth() - amount >= SAFE_HEALTH) return true;
-            if (p.getHealth() > SAFE_HEALTH) p.setHealth(SAFE_HEALTH);
-            return false;
-        }
+        if (phase == Phase.OVER || p.level() != level || !Stagecraft.vulnerable(p)
+                || !participants.contains(p.getUUID())) return true;
+        if (director.danger() == Danger.OFF) return true;
         if (p.getHealth() - amount > 0) return true;
         blackout(p);
         return false;
@@ -606,11 +623,12 @@ public final class Unmasking {
         UUID id = p.getUUID();
         blackedOut.add(id);
         String name = p.getGameProfile().getName();
-        p.setHealth(BLACKOUT_HEALTH);
-        // You wake up hungry: no saturation to heal you straight back up.
-        p.getFoodData().setSaturation(0);
-        p.getFoodData().setFoodLevel(Math.min(p.getFoodData().getFoodLevel(), 14));
-        p.clearFire();
+        if (director.danger() != Danger.OFF) {
+            p.setHealth(BLACKOUT_HEALTH);
+            p.getFoodData().setSaturation(0);
+            p.getFoodData().setFoodLevel(Math.min(p.getFoodData().getFoodLevel(), 14));
+            p.clearFire();
+        }
         p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 80, 0, false, false));
         p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 80, 1, false, false));
         Stagecraft.soundFor(p, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, p.position(), 1.0F, 0.6F);
@@ -686,9 +704,16 @@ public final class Unmasking {
                 BlockPos at = c.above(dy);
                 if (!Director.standable(level, at)) continue;
                 BlockState here = level.getBlockState(at);
-                if (!(here.isAir() || here.canBeReplaced()) || !here.getFluidState().isEmpty()) continue;
+                if (!here.isAir()) continue;
                 if (!Stagecraft.isNatural(level.getBlockState(at.below()))) continue;
-                if (Stagecraft.inBaseZone(director.data(), level, at) || Stagecraft.nearSpawn(level, at)) continue;
+                if (Stagecraft.protectedBuild(director.data(), level, at) || Stagecraft.nearSpawn(level, at)) continue;
+                if (!level.getEntities(null, new net.minecraft.world.phys.AABB(at)).isEmpty()) continue;
+                boolean besideChest = false;
+                for (Direction dir : Direction.Plane.HORIZONTAL) {
+                    BlockPos beside = at.relative(dir);
+                    if (!level.isLoaded(beside) || level.getBlockState(beside).getBlock() instanceof ChestBlock) besideChest = true;
+                }
+                if (besideChest) continue;
                 boolean free = true;
                 for (BlockPos t : taken) if (t.closerThan(at, 3)) free = false;
                 if (free) return at.immutable();
@@ -758,21 +783,30 @@ public final class Unmasking {
 
     // ---------------------------------------------------------------- the end
 
-    void onPlayerLeft(UUID id) {
+    void onPlayerLeft(ServerPlayer p) {
+        UUID id = p.getUUID();
+        if (!participants.remove(id)) return;
         lightsOut.remove(id);
         lightsNear.remove(id);
         nextBeat.remove(id);
+        panicUntil.remove(id);
+        removeEffects(p);
     }
 
     /** Lights back, heartbeat and music off, the dark lifted. */
     private void restoreAll() {
         for (UUID id : new ArrayList<>(lightsOut.keySet())) lightsBack(id);
         for (ServerPlayer p : players()) {
-            p.connection.send(new ClientboundStopSoundPacket(SoundEvents.MUSIC_BIOME_DEEP_DARK.value().getLocation(), SoundSource.MUSIC));
-            p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_CAVE.value().getLocation(), SoundSource.AMBIENT));
-            p.removeEffect(MobEffects.DARKNESS);
-            p.removeEffect(MobEffects.BLINDNESS);
+            removeEffects(p);
         }
+    }
+
+    private void removeEffects(ServerPlayer p) {
+        if (director.danger() == Danger.OFF) p.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.MUSIC_BIOME_DEEP_DARK.value().getLocation(), SoundSource.MUSIC));
+        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_CAVE.value().getLocation(), SoundSource.AMBIENT));
+        p.removeEffect(MobEffects.DARKNESS);
+        p.removeEffect(MobEffects.BLINDNESS);
     }
 
     /** Ends it without a result (server stopping, story reset, cut by the stage manager). */
@@ -810,7 +844,7 @@ public final class Unmasking {
             title = "IT WALKED AWAY";
             subtitle = "Wearing " + face + ".";
             summary = "The Unmasking: it walked away wearing " + face + " (" + why + ").";
-            if (worn != null) data.nextRole = worn.id;
+            if (worn != null && worn.isCast()) data.nextRole = worn.id;
         }
         if (!notes.isEmpty()) summary += " " + String.join("; ", notes) + ".";
         data.addPlaybill(new PlaybillEntry(System.currentTimeMillis(), worn == null ? "The Understudy" : worn.name,

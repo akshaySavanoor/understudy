@@ -33,8 +33,7 @@ final class LostProperty {
     static boolean protectedAt(Director d, ServerLevel level, BlockPos at) {
         BlockPos spawn = level.getSharedSpawnPos();
         return !level.getWorldBorder().isWithinBounds(at)
-            || d.data().bases.anyPlacementNear(level.dimension().location().toString(), at)
-            || Stagecraft.inBaseZone(d.data(), level, at)
+            || Stagecraft.protectedBuild(d.data(), level, at)
             || level.dimension() == Level.OVERWORLD
             && Math.hypot(at.getX() - spawn.getX(), at.getZ() - spawn.getZ()) <= 48;
     }
@@ -45,12 +44,18 @@ final class LostProperty {
             double a = random.nextDouble(Math.PI * 2);
             int r = random.nextInt(152, 299);
             BlockPos column = from.offset((int) (r * Math.cos(a)), 0, (int) (r * Math.sin(a)));
-            if (protectedAt(d, level, column) || i < 157 && !level.hasChunkAt(column))
-                continue;
+            if (protectedAt(d, level, column)) continue;
+            if (!level.hasChunkAt(column)) {
+                if (i < 157 || old != null) continue;
+                // A new hiding place may need a bounded lookup at low view distances.
+                level.getChunkAt(column);
+            }
             int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, column.getX(), column.getZ());
             int start = level.dimension() == Level.NETHER ? Math.min(120, from.getY() + 24) : top;
-            int buried = top - random.nextInt(3, 6);
-            for (int y = start; y >= Math.max(level.getMinBuildHeight() + 1, start - 64); y--) {
+            int minimumY = level.getMinBuildHeight() + 1;
+            int deepest = Math.min(5, top - minimumY);
+            int buried = deepest >= 3 ? top - random.nextInt(3, deepest + 1) : level.getMinBuildHeight();
+            for (int y = start; y >= Math.max(minimumY, start - 64); y--) {
                 BlockPos p = new BlockPos(column.getX(), y, column.getZ());
                 if (old != null && old.distSqr(p) < 24 * 24 || protectedAt(d, level, p))
                     continue;
@@ -71,7 +76,7 @@ final class LostProperty {
                     continue;
                 boolean adjacent = false;
                 for (Direction dir : Direction.values())
-                    if (level.getBlockState(p.relative(dir)).getBlock() instanceof ChestBlock)
+                    if (!level.hasChunkAt(p.relative(dir)) || level.getBlockState(p.relative(dir)).getBlock() instanceof ChestBlock)
                         adjacent = true;
                 if (!adjacent) {
                     if (s.isAir() && y < top - 8 && level.canSeeSky(p.above(2)))
@@ -112,6 +117,7 @@ final class LostProperty {
         if (!l.chestDim.isEmpty())
             return false;
         ServerLevel level = p.serverLevel();
+        if (level.getGameTime() < l.searchRetryAt) return false;
         List<Integer> slots = new ArrayList<>();
         int best = -1, bestScore = -1;
         for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
@@ -147,8 +153,10 @@ final class LostProperty {
         BlockPos from = p.blockPosition();
         HidingPlace place = choose(level, from, null);
         ChestBlockEntity chest = create(level, place, p.getUUID());
-        if (chest == null)
+        if (chest == null) {
+            l.searchRetryAt = level.getGameTime() + 40;
             return false;
+        }
         for (int i = 0; i < slots.size(); i++) chest.setItem(i, p.getInventory().removeItemNoUpdate(slots.get(i)));
         if (bed != null) {
             var state = level.getBlockState(bed);
@@ -242,15 +250,16 @@ final class LostProperty {
             return;
         BlockPos pos = BlockPos.of(l.chest);
         ServerLevel level = world(l);
-        if (level == null || !level.hasChunkAt(pos) && !canMove)
+        if (level == null || !level.hasChunkAt(pos))
             return;
         ChestBlockEntity chest = marked(level, pos, p.getUUID());
         if (chest == null || chest.isEmpty()) {
             clear(p, l);
-            p.sendSystemMessage(Component.literal("Lost property has been collected."));
-        } else if (canMove && d.data().dues.dawn - l.moved >= 2 && !protectedAt(d, level, pos)
-            && l.contents.equals(contents(level, chest))) {
-            if (move(p.getUUID(), l, level, pos, chest)) {
+            p.sendSystemMessage(Component.literal("Your lost-property chest is empty or has been removed."));
+        } else if ((canMove || l.moveRetryAt <= level.getGameTime()) && d.data().dues.dawn - l.moved >= 2) {
+            l.moveRetryAt = level.getGameTime() + 1200;
+            if (!protectedAt(d, level, pos) && l.contents.equals(contents(level, chest))
+                    && move(p.getUUID(), l, level, pos, chest)) {
                 p.sendSystemMessage(Component.literal("Your lost property moved. A new clue arrived."));
                 clue(p, l);
             }
@@ -261,7 +270,7 @@ final class LostProperty {
             return;
         ServerLevel level = world(l);
         BlockPos pos = BlockPos.of(l.chest);
-        if (level == null || protectedAt(d, level, pos))
+        if (level == null || !level.hasChunkAt(pos) || protectedAt(d, level, pos))
             return;
         var chest = marked(level, pos, owner);
         if (chest != null && !chest.isEmpty() && l.contents.equals(contents(level, chest))
@@ -276,7 +285,8 @@ final class LostProperty {
         for (int i = 0; i < chest.getContainerSize(); i++) next.setItem(i, chest.removeItemNoUpdate(i));
         chest.setChanged();
         next.setChanged();
-        level.removeBlock(pos, false);
+        // Restore water when moving an underwater chest.
+        level.setBlockAndUpdate(pos, chest.getBlockState().getFluidState().createLegacyBlock());
         l.chest = site.pos.asLong();
         l.clue = site.description;
         l.moved = d.data().dues.dawn;
@@ -300,7 +310,7 @@ final class LostProperty {
         if (!l.costume || l.chestDim.isEmpty() || actors.containsKey(p.getUUID()))
             return false;
         ServerLevel level = world(l);
-        if (level != p.level())
+        if (level != p.level() || !level.hasChunkAt(BlockPos.of(l.chest)))
             return false;
         var chest = marked(level, BlockPos.of(l.chest), p.getUUID());
         if (chest == null || chest.isEmpty())
@@ -365,7 +375,9 @@ final class LostProperty {
                 l.healthLeft -= Math.max(1, (int) damage);
                 d.data().setDirty();
                 if (light || l.healthLeft <= 0) {
-                    var chest = marked(world(l), BlockPos.of(l.chest), p.getUUID());
+                    ServerLevel level = world(l);
+                BlockPos pos = BlockPos.of(l.chest);
+                var chest = level != null && level.hasChunkAt(pos) ? marked(level, pos, p.getUUID()) : null;
                     if (chest != null && l.contents.equals(contents(world(l), chest)))
                         for (int i = 0; i < chest.getContainerSize(); i++) {
                             ItemStack stack = chest.getItem(i);

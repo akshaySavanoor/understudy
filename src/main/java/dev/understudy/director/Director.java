@@ -98,7 +98,7 @@ public class Director {
     private boolean unmaskedThisSession;
     private final Map<UUID, ArrayDeque<TrailPoint>> trails = new HashMap<>();
 
-    private record Scheduled(long atTick, Runnable task) {}
+    private record Scheduled(long atTick, Runnable task, boolean scare) {}
 
     /** Where a player was, a moment ago. Kept for 20 seconds (used to seal tunnels behind them). */
     public record TrailPoint(long tick, String dimension, Vec3 pos) {}
@@ -243,10 +243,9 @@ public class Director {
         }
         runScheduled();
         dues.tick(ticks);
-        boolean running = running();
-        if (!running) {
-            stopEverything(data.enabled ? "the run is over" : "disabled");
-            return;
+        if (!running()) return;
+        if (ticks % 20 == 0 && server.overworld().isNight()) {
+            programme.nightfall(Math.floorDiv(server.overworld().getDayTime(), 24000));
         }
         if (ticks % SAMPLE_EVERY == 0) sampleHabits();
         if (ticks % 10 == 0) recordTrails();
@@ -274,7 +273,16 @@ public class Director {
         if (show == null) tension.tick();
     }
 
+    public void setEnabled(boolean enabled) {
+        if (data.enabled == enabled) return;
+        data.enabled = enabled;
+        data.setDirty();
+        if (!enabled) stopEverything("disabled");
+    }
+
     private void stopEverything(String why) {
+        scheduled.removeIf(Scheduled::scare);
+        dues.stopEncounters();
         if (unmasking != null) unmasking.cut(why);
         unmasking = null;
         if (show != null) endShow(why);
@@ -284,16 +292,23 @@ public class Director {
         traps.end();
         apparitions.end("cut");
         insomnia.end();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            illusions.clear(player.getUUID(), player);
+            player.serverLevel().updateSleepingPlayerList();
+        }
     }
 
     public void shutdown() {
-        dues.stopEncounters();
         stopEverything(SERVER_STOPPING);
         scheduled.clear();
     }
 
     void schedule(int delayTicks, Runnable task) {
-        scheduled.add(new Scheduled(ticks + delayTicks, task));
+        if (running()) scheduled.add(new Scheduled(ticks + delayTicks, task, true));
+    }
+
+    void scheduleCleanup(int delayTicks, Runnable task) {
+        scheduled.add(new Scheduled(ticks + delayTicks, task, false));
     }
 
     private void runScheduled() {
@@ -307,7 +322,7 @@ public class Director {
                 it.remove();
             }
         }
-        due.forEach(s -> s.task().run());
+        due.forEach(s -> { if (!s.scare() || running()) s.task().run(); });
     }
 
     // ---------------------------------------------------------------- player events
@@ -320,13 +335,13 @@ public class Director {
     }
 
     public void onPlayerJoined(ServerPlayer player) {
+        dues.joined(player);
         // Xaero's minimap reads this code: no entity radar, no cave mode. The rest of the line is all anyone sees.
         if (data.fairPlay) player.sendSystemMessage(Component.literal("\u00a7f\u00a7a\u00a7i\u00a7r\u00a7x\u00a7a\u00a7e\u00a7r\u00a7o\u00a78\u00a7oThe theatre is open."));
-        traps.onPlayerJoined(player.getUUID());
         programme.onJoin(player);
         // Left in spectator by a 0.7 finale hunt: given back once.
         if (data.recast.containsKey(player.getUUID())) {
-            schedule(20, () -> {
+            scheduleCleanup(20, () -> {
                 ServerPlayer p = server.getPlayerList().getPlayer(player.getUUID());
                 if (p != null) restoreRecast(p);
             });
@@ -335,7 +350,7 @@ public class Director {
         if (member.isCast()) rememberSkin(player, member);
         data.setDirty();
         if (!member.consentAsked) {
-            schedule(80, () -> {
+            scheduleCleanup(80, () -> {
                 ServerPlayer p = server.getPlayerList().getPlayer(member.id);
                 if (p != null && !member.consentAsked) sendAudition(p);
             });
@@ -343,7 +358,7 @@ public class Director {
         if (show != null && !show.memberOnline && !show.identityDropped) FakePresence.showRowTo(player, show.member, show.latency);
         if (data.pendingPlaybill.remove(player.getUUID())) {
             data.setDirty();
-            schedule(100, () -> {
+            scheduleCleanup(100, () -> {
                 ServerPlayer p = server.getPlayerList().getPlayer(member.id);
                 if (p == null) return;
                 give(p, PlaybillBook.create(data));
@@ -364,7 +379,7 @@ public class Director {
         insomnia.onPlayerLeft(id);
         tension.onPlayerLeft(id);
         dues.left(player);
-        if (unmasking != null) unmasking.onPlayerLeft(id);
+        if (unmasking != null) unmasking.onPlayerLeft(player);
         trails.remove(id);
         if (lure != null && lure.targetId.equals(id)) {
             lure.finish("they left");
@@ -425,10 +440,12 @@ public class Director {
      */
     public boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
         if (!dues.allowPursuitDamage(entity, source, amount)) return false;
-        if (!(entity instanceof ServerPlayer player) || !data.enabled) return true;
+        if (!(entity instanceof ServerPlayer player)) return true;
+        if (!traps.allowFallDamage(player, source, amount)) return false;
+        if (!data.enabled) return true;
+        if (danger() == Danger.OFF && source.getEntity() instanceof UnderstudyEntity) return false;
         if (unmasking != null && unmasking.isParticipant(player.getUUID())) return unmasking.allowDamage(player, amount);
         if (!dues.socialDamage(player, source, amount)) return false;
-        if (!traps.allowFallDamage(player, source, amount)) return false;
         Entity attacker = source.getEntity();
         if (!(attacker instanceof UnderstudyEntity)) return true;
         if (lethalTraps() || player.getHealth() - amount >= 2.0F) return true;
@@ -442,6 +459,7 @@ public class Director {
 
     /** Changing dimension: anything that was only on their screen is gone. */
     public void onChangedDimension(ServerPlayer player) {
+        if (unmasking != null) unmasking.onPlayerLeft(player);
         dues.changedWorld(player);
         illusions.clear(player.getUUID(), null);
     }
@@ -668,7 +686,7 @@ public class Director {
     }
 
     private void considerStandIn() {
-        if (server.getPlayerList().getPlayerCount() == 0) return;
+        if (server.getPlayerList().getPlayers().stream().noneMatch(Stagecraft::vulnerable)) return;
         Intensity intensity = data.intensity;
         if (System.currentTimeMillis() - data.lastPerformanceMillis < intensity.cooldownMillis) return;
         if (random.nextDouble() > intensity.chancePerCheck) return;
@@ -806,8 +824,10 @@ public class Director {
     static boolean standable(Level level, BlockPos feet) {
         // Only where entities actually move: with a low simulation distance (common on Aternos) a chunk can be loaded
         // but frozen, and a body put there would just stand still.
+        if (!level.getWorldBorder().isWithinBounds(feet)) return false;
         if (level instanceof ServerLevel server ? !server.isPositionEntityTicking(feet) : !level.isLoaded(feet)) return false;
-        return level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
+        return level.getFluidState(feet).isEmpty() && level.getFluidState(feet.above()).isEmpty()
+                && level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
                 && level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty()
                 && level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP);
     }
@@ -924,6 +944,7 @@ public class Director {
     // ---------------------------------------------------------------- the Spotlight
 
     public void onSpotlightCaught(ServerPlayer accuser, UnderstudyEntity body) {
+        if (!running() || !Stagecraft.vulnerable(accuser)) return;
         if (dues.costumeHit(body, 0, true)) return;
         if (unmasking != null && unmasking.isClone(body)) {
             unmasking.onSpotlight(accuser);
@@ -953,7 +974,7 @@ public class Director {
 
     /** Wrong accusation: the real friend glows, the accuser hears applause, and the Understudy comes back sooner. */
     public void onSpotlightWrong(ServerPlayer accuser, ServerPlayer accused) {
-        if (!data.enabled) return;
+        if (!running() || !Stagecraft.vulnerable(accuser) || !Stagecraft.vulnerable(accused)) return;
         if (unmasking != null) {
             unmasking.onWrongSpotlight(accuser, accused);
             return;
@@ -1012,6 +1033,8 @@ public class Director {
      */
     @Nullable
     public String startLure(ServerPlayer target, @Nullable CastMember member, boolean forced) {
+        String targetError = cueTargetError(target);
+        if (targetError != null) return targetError;
         if (lure != null) return "A lure is already running.";
         if (!forced && busy()) return "Something else is running.";
         if (member == null) {
@@ -1033,6 +1056,8 @@ public class Director {
     /** Stage-manager cues for traps. Forced: skips "alone", play time and cooldowns, but never the base rule. */
     @Nullable
     public String cueTrap(ServerPlayer target, Traps.Kind kind) {
+        String error = cueTargetError(target);
+        if (error != null) return error;
         if (danger() == Danger.OFF) return "Danger is off (/understudy danger hurts|lethal), or the server is on peaceful.";
         boolean lethal = lethalTraps();
         return switch (kind) {
@@ -1049,10 +1074,18 @@ public class Director {
 
     @Nullable
     public String cueEcho(ServerPlayer target) {
+        String error = cueTargetError(target);
+        if (error != null) return error;
         return ambience.echo(target, true);
     }
 
     // ---------------------------------------------------------------- the tension director and the night
+
+    @Nullable
+    private String cueTargetError(ServerPlayer target) {
+        if (!running()) return "The Understudy is disabled on this world.";
+        return Stagecraft.vulnerable(target) ? null : "This cue needs a survival player.";
+    }
 
     /** Every scare the tension director knows, by id (for /understudy cue haunt). */
     public static List<String> scareIds() {
@@ -1071,6 +1104,8 @@ public class Director {
     /** Stage-manager cue: one scare, now. */
     @Nullable
     public String cueScare(ServerPlayer target, String id) {
+        String error = cueTargetError(target);
+        if (error != null) return error;
         Scare scare;
         try {
             scare = Scare.parse(id);
@@ -1084,6 +1119,8 @@ public class Director {
     /** Stage-manager cue for the night: arm what happens the next time they try to sleep. */
     @Nullable
     public String cueBed(ServerPlayer target, String id) {
+        String error = cueTargetError(target);
+        if (error != null) return error;
         Insomnia.Kind kind;
         try {
             kind = Insomnia.Kind.valueOf(id.toUpperCase(Locale.ROOT));
@@ -1106,7 +1143,7 @@ public class Director {
     /** Fabric's sleep check. @return a reason they can't sleep, or null to let vanilla decide */
     @Nullable
     public net.minecraft.world.entity.player.Player.BedSleepingProblem allowSleep(ServerPlayer player, BlockPos head) {
-        if (!running()) return null;
+        if (!running() || !Stagecraft.vulnerable(player) || unmaskingActive()) return null;
         if (dues.sleep(player, head)) return net.minecraft.world.entity.player.Player.BedSleepingProblem.OTHER_PROBLEM;
         return insomnia.allowSleep(player, head);
     }

@@ -22,6 +22,10 @@ public final class DebtRules {
         return MISSED * (1 - Math.clamp((double) progress / goal, 0, 1));
     }
 
+    static boolean newDawn(long lastDay, long currentDay) {
+        return lastDay != Long.MIN_VALUE && currentDay > lastDay;
+    }
+
     public static boolean offer(int run, boolean building, double roll) {
         return run <= -2 || run < 2 && roll < (building ? 0.2 : 0.5);
     }

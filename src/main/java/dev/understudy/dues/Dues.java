@@ -111,14 +111,16 @@ public final class Dues {
             return "Dues are switched off.";
         if (d.stage() == Season.Stage.REHEARSAL)
             return "Dues begin in Performing.";
-        if (p.isSpectator() || p.isCreative())
+        if (!Stagecraft.vulnerable(p))
             return "Dues need a survival player.";
         Ledger l = data.of(p.getUUID());
-        if (reroll && (l.task == null || l.rerolled))
+        boolean freeSwap = reroll && updatePartner(p, l) == null && l.task != null && l.task.social()
+                && SocialNote.freeSwap(l.partnerOfflineSince, System.currentTimeMillis());
+        if (reroll && (l.task == null || l.rerolled && !freeSwap))
             return "No reroll available.";
         if (!reroll && l.task != null)
             return "There is already an open task.";
-        var options = DuesContext.read(d, p);
+        var options = DuesContext.read(d, p, !freeSwap);
         var drawn = TaskGenerator.draw(options, l.memory, data.dawn, rng);
         if (drawn.isEmpty())
             return "No fresh feasible task today.";
@@ -133,6 +135,8 @@ public final class Dues {
         l.ledFriend = false;
         l.luredMob = "";
         l.ledUntil = 0;
+        l.partnerOfflineSince = 0;
+        l.freeSwapOffered = false;
         if (!reroll) {
             l.issued = data.dawn;
             l.minuteTicks = 0;
@@ -162,13 +166,27 @@ public final class Dues {
         l.samples = 0;
         l.buildSamples = 0;
         if (l.task != null) {
-            if (l.task.target().startsWith("friend/"))
-                data.victims.put(UUID.fromString(l.task.target().substring(7)), data.dawn);
+            SocialNote.Dawn social = SocialNote.Dawn.NORMAL;
+            if (l.task.social()) {
+                ServerPlayer partner = updatePartner(p, l);
+                social = SocialNote.dawn(l.late, partner != null, reachable(p, l, partner));
+                if (social == SocialNote.Dawn.CUT) {
+                    l.task = null;
+                    l.progress = 0;
+                    freeDay(p, l);
+                    tell(p, "The scene was cut. Your partner never came on.");
+                    return;
+                }
+                data.victims.put(partnerId(l.task), data.dawn);
+            }
             if (!l.late) {
                 l.late = true;
-                adjust(l, DebtRules.missed(l.progress, l.task.amount()));
-                tell(p, "Dawn. Your progress counted. Finish this note today for half credit. " + status(l));
+                if (social == SocialNote.Dawn.NORMAL) adjust(l, DebtRules.missed(l.progress, l.task.amount()));
+                tell(p, (social == SocialNote.Dawn.NORMAL ? "Dawn. Your progress counted. " : "Dawn. No charge while your partner is unavailable. ")
+                        + "Finish this note today for half credit. " + status(l));
                 l.run = Math.min(-1, l.run - 1);
+                p.serverLevel().updateSleepingPlayerList();
+                dirty();
                 return;
             }
             l.streak = 0;
@@ -178,26 +196,64 @@ public final class Dues {
         if (DebtRules.offer(l.run, builder, rng.nextDouble()) && issue(p, false).equals("A private task was issued.")) {
             l.run = Math.max(1, l.run + 1);
         } else {
-            l.run = Math.min(-1, l.run - 1);
-            if (l.debt > 0) {
-                adjust(l, -DebtRules.FREE);
-                tell(p, "A free day. " + status(l));
-            }
+            freeDay(p, l);
         }
         p.serverLevel().updateSleepingPlayerList();
         dirty();
     }
+    private void freeDay(ServerPlayer p, Ledger l) {
+        l.run = Math.min(-1, l.run - 1);
+        if (l.debt > 0) {
+            adjust(l, -DebtRules.FREE);
+            tell(p, "A free day. " + status(l));
+        }
+        dirty();
+    }
+
+    private static UUID partnerId(TaskGenerator.Task task) {
+        return UUID.fromString(task.target().substring("friend/".length()));
+    }
+
+    private ServerPlayer updatePartner(ServerPlayer p, Ledger l) {
+        if (l.task == null || !l.task.social()) return null;
+        var partner = d.server().getPlayerList().getPlayer(partnerId(l.task));
+        if (partner != null && partner.hasDisconnected()) partner = null;
+        long now = System.currentTimeMillis();
+        long since = SocialNote.offlineSince(l.partnerOfflineSince, partner != null, now);
+        if (since != l.partnerOfflineSince) {
+            l.partnerOfflineSince = since;
+            l.freeSwapOffered = false;
+            dirty();
+        }
+        if (!l.freeSwapOffered && SocialNote.freeSwap(since, now)) {
+            l.freeSwapOffered = true;
+            tell(p, "Your partner is away. /understudy dues reroll will give you a solo note for free.");
+            dirty();
+        }
+        return partner;
+    }
+
+    private static boolean reachable(ServerPlayer p, Ledger l, ServerPlayer partner) {
+        if (partner == null || !Stagecraft.vulnerable(partner)) return false;
+        var dimension = partner.level().dimension();
+        return p.level() == partner.level() || dimension == Level.OVERWORLD
+                || l.portals.containsKey(dimension.location().toString());
+    }
+
     public void tick(long ticks) {
         effects.tick();
         if (ticks % 20 != 0)
             return;
         long worldDay = Math.floorDiv(d.server().overworld().getDayTime(), 24000);
-        boolean dawn = data.lastWorldDay != Long.MIN_VALUE && worldDay > data.lastWorldDay;
-        if (worldDay != data.lastWorldDay) {
+        boolean dawn = DebtRules.newDawn(data.lastWorldDay, worldDay);
+        if (data.lastWorldDay == Long.MIN_VALUE || dawn) {
             data.lastWorldDay = worldDay;
             if (dawn && enabled()) {
                 data.dawn++;
                 data.victims.entrySet().removeIf(e -> e.getValue() < data.dawn);
+                for (ServerPlayer p : d.server().getPlayerList().getPlayers()) {
+                    if (Stagecraft.vulnerable(p)) data.of(p.getUUID()).presentAtDawn = data.dawn;
+                }
             }
             dirty();
         }
@@ -208,7 +264,7 @@ public final class Dues {
             });
         boolean active = enabled() && d.stage() != Season.Stage.REHEARSAL;
         for (ServerPlayer p : d.server().getPlayerList().getPlayers()) {
-            if (!active || p.isSpectator() || p.isCreative()) {
+            if (!active || !Stagecraft.vulnerable(p)) {
                 removeBar(p);
                 property.dismiss(p.getUUID());
                 continue;
@@ -229,7 +285,7 @@ public final class Dues {
             if (dawn)
                 dawn(p, l);
             if (l.task != null && p.isAlive()) {
-                l.minuteTicks += 20;
+                if (!l.task.social() || reachable(p, l, updatePartner(p, l))) l.minuteTicks += 20;
                 if (l.minuteTicks >= 1200) {
                     l.minuteTicks -= 1200;
                     adjust(l, d.server().overworld().isNight() ? DebtRules.NIGHT : DebtRules.DAY);
@@ -271,7 +327,22 @@ public final class Dues {
         if (bar != null)
             bar.removeAllPlayers();
     }
+    public void joined(ServerPlayer p) { rememberPartnerPresence(p, true); }
+
+    private void rememberPartnerPresence(ServerPlayer p, boolean online) {
+        String target = "friend/" + p.getUUID();
+        long now = System.currentTimeMillis();
+        for (Ledger ledger : data.players.values()) {
+            if (ledger.task != null && target.equals(ledger.task.target())) {
+                ledger.partnerOfflineSince = SocialNote.offlineSince(ledger.partnerOfflineSince, online, now);
+                ledger.freeSwapOffered = false;
+                dirty();
+            }
+        }
+    }
+
     public void left(ServerPlayer p) {
+        rememberPartnerPresence(p, false);
         removeBar(p);
         property.dismiss(p.getUUID());
     }
@@ -332,7 +403,7 @@ public final class Dues {
     }
     public void event(ServerPlayer p, String action, String target, int amount) {
         Ledger l = data.players.get(p.getUUID());
-        if (!enabled() || l == null || l.task == null || amount <= 0 || !l.task.action().equals(action)
+        if (!enabled() || !Stagecraft.vulnerable(p) || l == null || l.task == null || amount <= 0 || !l.task.action().equals(action)
             || !l.task.target().equals(target) || !fits(p, l.task))
             return;
         l.progress = Math.min(l.task.amount(), l.progress + amount);
@@ -427,7 +498,7 @@ public final class Dues {
         };
         if (t.target().startsWith("friend/")) {
             var friend = d.server().getPlayerList().getPlayer(UUID.fromString(t.target().substring(7)));
-            if (friend != null && friend.level() == p.level()) {
+            if (friend != null && !friend.hasDisconnected() && Stagecraft.vulnerable(friend) && friend.level() == p.level()) {
                 if (friend.distanceTo(p) < 12 && !at.closerThan(friend.blockPosition(), 12))
                     l.ledFriend = true;
                 if (friend.distanceTo(p) < 32) {
@@ -475,11 +546,11 @@ public final class Dues {
     }
     public boolean exempt(ServerPlayer p) {
         Ledger l = data.players.get(p.getUUID());
-        return enabled() && !p.isSleeping() && l != null
-            && (l.bed || l.task != null && l.task.twist() == TaskGenerator.Twist.AWAKE && !l.slept);
+        return !p.isSleeping() && l != null
+            && (l.bed || enabled() && l.task != null && l.task.twist() == TaskGenerator.Twist.AWAKE && !l.slept);
     }
     public boolean sleep(ServerPlayer p, BlockPos head) {
-        if (!enabled() || !p.level().isNight() || !head.closerThan(p.blockPosition(), 4))
+        if (!enabled() || !Stagecraft.vulnerable(p) || !p.level().isNight() || !head.closerThan(p.blockPosition(), 4))
             return false;
         var l = data.players.get(p.getUUID());
         if (l == null)
@@ -491,7 +562,7 @@ public final class Dues {
         return l.bed;
     }
     public void placed(ServerPlayer p, Block b, BlockPos at) {
-        if (!enabled())
+        if (!enabled() || !Stagecraft.vulnerable(p))
             return;
         Ledger l = data.of(p.getUUID());
         l.building = true;
@@ -526,7 +597,8 @@ public final class Dues {
         return effects.fire(p, Trigger.BUCKET, at, ItemStack.EMPTY);
     }
     public void changedWorld(ServerPlayer p) {
-        if (!enabled())
+        property.dismiss(p.getUUID());
+        if (!enabled() || !Stagecraft.vulnerable(p))
             return;
         var l = data.of(p.getUUID());
         var dim = p.level().dimension();
@@ -541,8 +613,10 @@ public final class Dues {
     }
     public void chestTaken(ServerPlayer p, Container chest) {
         Ledger l = data.players.get(p.getUUID());
-        if (l != null && l.task != null && l.task.action().equals("steal") && !seen(p)) {
+        if (l != null && l.task != null && l.task.action().equals("steal") && !seen(p)
+                && updatePartner(p, l) != null) {
             var pos = BlockPos.of(l.task.place());
+            if (!p.level().dimension().location().toString().equals(l.task.dimension()) || !p.level().isLoaded(pos)) return;
             var actual = p.level().getBlockEntity(pos);
             if (actual == chest
                 || chest instanceof CompoundContainer pair && actual instanceof Container c && pair.contains(c))
@@ -551,17 +625,20 @@ public final class Dues {
     }
     public void stopEncounters() {
         effects.clear();
-        for (ServerPlayer p : d.server().getPlayerList().getPlayers()) property.dismiss(p.getUUID());
+        for (ServerPlayer p : d.server().getPlayerList().getPlayers()) {
+            property.dismiss(p.getUUID());
+            if (!enabled()) removeBar(p);
+        }
     }
     public boolean allowPursuitDamage(LivingEntity entity, DamageSource source, float amount) {
         return effects.pursuit.allow(entity, source, amount);
     }
     public boolean socialDamage(ServerPlayer victim, DamageSource source, float amount) {
-        if (!enabled() || d.unmaskingActive())
+        if (!enabled() || d.unmaskingActive() || !Stagecraft.vulnerable(victim))
             return true;
         for (ServerPlayer p : victim.serverLevel().players()) {
             Ledger l = data.players.get(p.getUUID());
-            if (l == null || l.task == null || !l.task.target().equals("friend/" + victim.getUUID())
+            if (!Stagecraft.vulnerable(p) || l == null || l.task == null || !l.task.target().equals("friend/" + victim.getUUID())
                 || l.ledUntil < p.level().getGameTime() || p.distanceTo(victim) > 32 || !fits(p, l.task))
                 continue;
             if (l.task.action().equals("lure") && source.getEntity() instanceof Mob mob
@@ -579,7 +656,7 @@ public final class Dues {
         return true;
     }
     public void death(ServerPlayer victim, DamageSource source) {
-        if (!enabled())
+        if (!enabled() || victim.isCreative() || victim.isSpectator() || d.unmaskingActive())
             return;
         Ledger l = data.players.get(victim.getUUID());
         if (l != null) {

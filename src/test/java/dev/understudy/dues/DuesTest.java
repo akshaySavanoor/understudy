@@ -6,6 +6,34 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class DuesTest {
+    @Test void offlinePartnerCannotChargeAtDawnAndIsCutAtTheLateDeadline() {
+        assertEquals(SocialNote.Dawn.DEFER_CHARGE, SocialNote.dawn(false, false, false));
+        assertEquals(SocialNote.Dawn.CUT, SocialNote.dawn(true, false, false));
+    }
+
+    @Test void aReturningPartnerClearsTheAbsenceWithoutCuttingTheNote() {
+        long since = SocialNote.offlineSince(0, false, 1000);
+        assertEquals(1000, SocialNote.offlineSince(since, false, 3000));
+        assertEquals(0, SocialNote.offlineSince(since, true, 4000));
+        assertEquals(SocialNote.Dawn.NORMAL, SocialNote.dawn(true, true, true));
+        assertEquals(SocialNote.Dawn.DEFER_CHARGE, SocialNote.dawn(false, true, false));
+    }
+
+    @Test void freeSwapOpensAtTenRealMinutesAndEndsWhenThePartnerReturns() {
+        long since = 12_000;
+        assertFalse(SocialNote.freeSwap(since, since + 599_999));
+        assertTrue(SocialNote.freeSwap(since, since + 600_000));
+        assertFalse(SocialNote.freeSwap(SocialNote.offlineSince(since, true, 700_000), 700_000));
+    }
+
+    @Test void dawnDoesNotRepeatAfterAnOperatorRewindsTime() {
+        assertFalse(DebtRules.newDawn(Long.MIN_VALUE, 0));
+        assertFalse(DebtRules.newDawn(2, 0));
+        assertFalse(DebtRules.newDawn(2, 2));
+        assertTrue(DebtRules.newDawn(2, 3));
+        assertTrue(DebtRules.newDawn(2, 12));
+    }
+
     @Test
     void twoThousandRealCombinationsWithoutRepeatingAnInstruction() {
         Random random = new Random(2814);

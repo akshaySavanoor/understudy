@@ -56,12 +56,13 @@ public final class Programme {
     /** Once per night, a title card for everyone online. */
     void nightfall(long night) {
         UnderstudyData data = director.data();
-        if (data.lastTitledNight == night || director.unmaskingActive()) return;
+        if (data.lastTitledNight >= night || director.unmaskingActive()) return;
         data.lastTitledNight = night;
         data.setDirty();
         String act = act();
         String sub = "Night " + (night + 1);
         for (ServerPlayer p : director.server().getPlayerList().getPlayers()) {
+            if (!Stagecraft.vulnerable(p)) continue;
             p.connection.send(new ClientboundSetTitlesAnimationPacket(30, 70, 30));
             p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal(sub).withStyle(ChatFormatting.GRAY)));
             p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(act).withStyle(ChatFormatting.DARK_RED)));
@@ -73,6 +74,7 @@ public final class Programme {
     // ---------------------------------------------------------------- Previously on...
 
     void onJoin(ServerPlayer player) {
+        if (!director.running() || !Stagecraft.vulnerable(player)) return;
         UUID id = player.getUUID();
         long now = System.currentTimeMillis();
         if (now - lastRecap.getOrDefault(id, 0L) < RECAP_EVERY_MILLIS) return;
@@ -81,7 +83,7 @@ public final class Programme {
         lastRecap.put(id, now);
         director.schedule(140, () -> {
             ServerPlayer p = director.server().getPlayerList().getPlayer(id);
-            if (p != null) recap(p);
+            if (p != null && Stagecraft.vulnerable(p)) recap(p);
         });
     }
 

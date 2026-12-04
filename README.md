@@ -155,7 +155,9 @@ Debt grows while a note is open, faster at night. At standard intensity, finishi
 
 As debt rises through **Calm, Restless, Hungry, Hunting and Called to stage**, you may taste spoiled food, find a fresh nick in your tool, hear mobs approaching or lose an item. Each consequence gets a private message and uses the group's scare budget. The Unmasking takes priority. Danger controls how far it can go. Kill-a-friend tasks require both effective lethal danger and the host's explicit betrayal switch.
 
-**Lost property** is a real chest 150–300 blocks away. Read the book for a clue. Finishing your note reveals exact coordinates. An unclaimed chest can move after two game days, with a new clue. If the Understudy wears your gear, catch it with the Spotlight or bring it down. When it takes your bed, the others can still skip the night.
+Social notes pause debt while the partner is unreachable. If they stay offline for ten real minutes, `/understudy dues reroll` offers a free solo note. If they’re still offline at the late deadline, the note is cut and you get a free day.
+
+**Lost property** is a real chest 150–300 blocks away. Read the book for a clue. Finishing your note reveals exact coordinates. After two game days an untouched chest can move once its area and a new hiding place are loaded. A new clue follows. If the Understudy wears your gear, catch it with the Spotlight or bring it down. When it takes your bed, the others can still skip the night, even if the host pauses Dues.
 
 ### Nights
 Some nights a bed scare happens to **one player on the whole server, at most once a night**. It never stops the
@@ -200,18 +202,17 @@ story (Dangerous stage), it can happen, at most once a session:
    Discord doesn't help.
 3. **Your heart is the clock.** The closer it gets, or the lower your health, the faster your heartbeat, and the
    faster the dark pulses.
-4. **The dark eats you.** While it's here, **everyone slowly loses health**, faster the longer nobody exposes it.
-   Hiding in a hole doesn't save you.
+4. **The dark presses in.** In `hurts` and `lethal`, everyone slowly loses health as the dark grows stronger. The drain stops at one heart. In `off`, the Unmasking deals no damage. Darkness pulses last longer, you slow down, and the clone speeds up. A hit briefly blinds you and spikes your heartbeat.
 5. **The Spotlight is the weapon.** Shine it at the clone (you'll see the beam) and it's **exposed** for a few
    seconds: its real form, its real name in red. **Only while it's exposed** can swords and arrows hurt it. Each
-   exposure stops the drain for a while and gives everyone a heart back. Shine it at your real friend instead and
+   exposure pauses the pressure. In `hurts` and `lethal`, it also gives everyone a heart back. Shine it at your real friend instead and
    they're blinded for a moment, and the clone takes someone else's face.
 6. **"Dying" isn't death.** If it would kill you, you black out and wake up a short way off on low health. Your
    things are in **one of three chests** nearby (the other two are empty). Grab them and get back in the fight.
 7. **The end.** Kill it and it takes a bow, the lights come back, and everything goes silent. If it outlasts you,
    it walks away **wearing one of your faces**, and that's who the next Stand-In plays.
 
-Anyone without a Spotlight is handed one when it starts. With danger `off`, the drain and its hits stop at one heart.
+Anyone without a Spotlight is handed one when the clone appears. With danger `off`, running out of time still causes a blackout and moves items into a nearby chest. You wake up with the same health and food.
 
 ### The Spotlight (counterplay)
 Craft: **spyglass + glowstone dust + paper** (shapeless), or find it in the Tools creative tab. Right-click
@@ -441,7 +442,7 @@ Two players, here called **Sam** and **Alex** (Alex is the operator), both in su
 | `/understudy season` | Stage, minutes into the story, Unmaskings survived and lost, danger and intensity |
 | `/understudy reset` | Start the story again (what it learned is kept) |
 | `/understudy playbill` | Get the Playbill |
-| `/understudy enabled true\|false` | Kill switch |
+| `/understudy enabled true\|false` | Start or stop scares and Dues. Existing lost property stays in its chest. |
 
 ---
 
@@ -470,7 +471,7 @@ Stand-Ins are checked every 30 seconds. Everything that happens to one player is
 
 | Setting | Traps | The Unmasking |
 |---|---|---|
-| `off` | None (creepy only: no traps or lures; jumpscares and bed scares still happen) | The drain and its hits stop at one heart |
+| `off` | None (creepy only: no traps or lures; jumpscares and bed scares still happen) | No mod damage. The dark presses in. A timeout blackout preserves health and food. |
 | `hurts` (default) | Hurt, but falls leave you at least 4 hearts | Blackouts instead of death; your things go into a nearby chest |
 | `lethal` | Can kill once you've lived through an Unmasking | Same as `hurts`: the Unmasking never kills for real |
 
@@ -527,7 +528,7 @@ Nobody ever gets the same replay twice; it would rather stay silent than repeat 
   - real signs and books in a player's words;
   - a book of a player's **own** learned lines, places and blocks, given only to that player;
   - one player's sleep refused once, or a sleeping player woken up;
-  - during the Unmasking: health drained, and a blacked-out player's items moved into a chest nearby (never deleted).
+  - during the Unmasking, darkness and pressure escalate. In `hurts` and `lethal` the dark also drains health. A blacked-out player’s items move into a nearby chest.
 - **Known tells:** `/list` and the server player count show the real number of players, and replayed chat
   doesn't always fit.
 

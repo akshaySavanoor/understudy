@@ -59,7 +59,6 @@ final class Insomnia {
     private final Map<UUID, Kind> armed = new HashMap<>();
     private final Map<UUID, Long> wakeAt = new HashMap<>();
     /** The last night anyone on the server got a bed scare: at most one per night. */
-    private long lastScareNight = Long.MIN_VALUE;
     @Nullable private Vision vision;
 
     private static final class Vision {
@@ -105,8 +104,11 @@ final class Insomnia {
         return Math.floorDiv(dayTime - 12000L, 24000L);
     }
 
-    boolean availableTonight() { return lastScareNight != night(); }
-    void useTonight() { lastScareNight = night(); }
+    boolean availableTonight() { return night() > director.data().lastBedScareNight; }
+    void useTonight() {
+        director.data().lastBedScareNight = night();
+        director.data().setDirty();
+    }
 
     private long night() {
         return night(director.server().overworld().getDayTime());
@@ -126,20 +128,21 @@ final class Insomnia {
         if (!p.level().isNight() && !p.level().isThundering()) return null;
         if (p.position().distanceTo(Vec3.atBottomCenterOf(head)) > 3.5) return null;
         long night = night();
-        // A stage-manager cue always wins.
+        if (!availableTonight()) return null;
         Kind kind = armed.remove(p.getUUID());
         if (kind == null) kind = roll(p, night);
         if (kind == null) return null;
         decided.put(p.getUUID(), night);
-        lastScareNight = night;
         switch (kind) {
             case OCCUPIED -> {
                 if (!showInBed(p, head)) return null;
+                useTonight();
                 note(p, "someone was asleep in their bed, wearing their face");
                 // Only this one try: the next click sleeps normally, so the night can still be skipped.
                 return refuse(p, head);
             }
             case WAKE -> {
+                useTonight();
                 wakeAt.put(p.getUUID(), director.ticks() + 50 + random.nextInt(30));
                 return null;
             }
@@ -154,7 +157,6 @@ final class Insomnia {
         Long last = decided.get(p.getUUID());
         if (last != null && last == night) return null;
         decided.put(p.getUUID(), night);
-        if (lastScareNight == night) return null;
         if (!director.running()) return null;
         Season.Stage stage = director.stage();
         if (stage == Season.Stage.REHEARSAL || director.unmaskingActive()) return null;
@@ -298,6 +300,7 @@ final class Insomnia {
     // ---------------------------------------------------------------- the stolen bed
 
     void onPlayerLeft(UUID id) {
+        armed.remove(id);
         wakeAt.remove(id);
         if (vision != null && vision.viewerId.equals(id)) endVision();
     }
@@ -305,13 +308,13 @@ final class Insomnia {
     void end() {
         endVision();
         wakeAt.clear();
+        armed.clear();
     }
 
     void reset() {
         end();
         decided.clear();
         armed.clear();
-        lastScareNight = Long.MIN_VALUE;
     }
 
     private void note(ServerPlayer p, String what) {

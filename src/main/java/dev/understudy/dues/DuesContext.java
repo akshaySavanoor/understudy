@@ -4,6 +4,7 @@ import static dev.understudy.dues.TaskGenerator.Twist.*;
 
 import dev.understudy.data.Danger;
 import dev.understudy.director.Director;
+import dev.understudy.director.Stagecraft;
 import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
@@ -39,11 +40,13 @@ final class DuesContext {
     private boolean newRecipe;
     private final Set<Long> sampled = new HashSet<>();
 
-    static Collection<TaskGenerator.Opportunity> read(Director d, ServerPlayer p) {
+    static Collection<TaskGenerator.Opportunity> read(Director d, ServerPlayer p, boolean allowSocial) {
         DuesContext c = new DuesContext(d, p);
+        if (p.level().dimension() == Level.NETHER
+                && !c.data.of(p.getUUID()).portals.containsKey(Level.NETHER.location().toString())) return List.of();
         c.survey(p.serverLevel(), p.blockPosition());
         c.recipes();
-        c.social();
+        if (allowSocial) c.social();
         // A used portal is evidence of access. Only offer remote terrain we can still verify.
         var ledger = c.data.of(p.getUUID());
         for (ServerLevel other : d.server().getAllLevels()) {
@@ -127,6 +130,12 @@ final class DuesContext {
             || combat && director.stage() == dev.understudy.data.Season.Stage.DANGEROUS;
         boolean shared = data.players.values().stream().anyMatch(l -> l.task != null && l.task.action().equals(action));
         int score = TaskGenerator.affinity(fresh, fitsStory, shared, player.getArmorValue(), combat);
+        if (social) {
+            var partner = data.players.get(UUID.fromString(target.substring("friend/".length())));
+            if (partner != null && partner.presentAtDawn == data.dawn) score++;
+            var online = director.server().getPlayerList().getPlayer(UUID.fromString(target.substring("friend/".length())));
+            if (online != null && net.minecraft.Util.getMillis() - online.getLastActionTime() < 180_000) score++;
+        }
         String dim = level.dimension().location().toString();
         options.putIfAbsent(action + target,
             new TaskGenerator.Opportunity(
@@ -201,7 +210,7 @@ final class DuesContext {
             add("reach", "fortress", "Return to the fortress at " + coords(center), center, 1, 1);
     }
     private void sample(BlockPos p, Map<Block, Integer> counts, Map<Block, BlockPos> first) {
-        if (!sampled.add(p.asLong()))
+        if (!level.hasChunkAt(p) || !sampled.add(p.asLong()))
             return;
         BlockState state = level.getBlockState(p);
         if (state.isAir()) {
@@ -222,7 +231,8 @@ final class DuesContext {
         if (state.requiresCorrectToolForDrops() && !player.getInventory().contains(s -> s.isCorrectToolForDrops(state)))
             return;
         if (!state.is(BlockTags.DIRT) && !state.is(BlockTags.LOGS) && !(b instanceof CropBlock)
-            && Arrays.stream(Direction.values()).noneMatch(dir -> level.getBlockState(p.relative(dir)).isAir()))
+            && Arrays.stream(Direction.values()).map(p::relative)
+                .noneMatch(adjacent -> level.hasChunkAt(adjacent) && level.getBlockState(adjacent).isAir()))
             return;
         counts.merge(b, 1, Integer::sum);
         first.putIfAbsent(b, p.immutable());
@@ -324,7 +334,9 @@ final class DuesContext {
     }
     private void social() {
         for (ServerPlayer friend : level.players()) {
-            if (friend == player || friend.isCreative() || friend.isSpectator()
+            var member = director.data().cast.get(friend.getUUID());
+            if (friend == player || !Stagecraft.vulnerable(friend) || friend.hasDisconnected()
+                || member == null || !member.isCast()
                 || data.victims.getOrDefault(friend.getUUID(), -1L) == data.dawn
                 || data.players.values().stream().anyMatch(
                     l -> l.task != null && l.task.target().equals("friend/" + friend.getUUID())))

@@ -229,14 +229,15 @@ for (const scare of ['hiss']) {
 test('haunt:knock (at the base, at night)', async () => {
     await S.cmd('time set 14000');
     await tp(A, BASE.door.x + 0.5, -60, BASE.door.z - 3, 0);
+    await tp(B, BASE.door.x - 3.5, -60, BASE.door.z);
     const t = A.mark();
     const out = await cue('cue haunt Alex knock', 6000);
     check(/Cued/.test(out), 'cue failed: ' + out);
     const s = A.soundsSince(t);
-    check(s.length >= 3, 'fewer than 3 knocks: ' + s);
+    check(s.filter(name => name==='block.wood.hit').length===3, 'expected three knocks: ' + s);
     const door = A.blocksSince(t).filter(b => b.name.includes('door'));
     check(door.length === 0, 'the door changed on Alex\'s screen (cut in 0.8): ' + door.length);
-    privateCheck(t, BASE.door);
+    check(!B.soundsSince(t).includes('block.wood.hit'), 'PRIVACY: nearby Sam heard the door knocks');
     return `sounds ${JSON.stringify(counts(s))}, door untouched`;
 });
 
@@ -277,7 +278,7 @@ test('bed:occupied (you are lying in your own bed)', async () => {
 });
 
 test('bed:wake (wakes you, it stands at the foot of the bed)', async () => {
-    await S.cmd('time set 18000');
+    await S.cmd('time set 42000');
     await cue('cue end', 300);
     await tp(A, BASE.bedFoot.x + 0.5, -60, BASE.bedFoot.z - 1.5);
     await sleep(3000);   // let the occupied body vanish
@@ -538,7 +539,7 @@ test('v07:book on screen (full inventory: opened, never dropped)', async () => {
 
 test('v07:bed clone rises when the bed is broken', async () => {
     await cue('cue end', 300);
-    await S.cmd('time set 18000');
+    await S.cmd('time set 66000');
     await tp(A, BASE.bedFoot.x + 0.5, -60, BASE.bedFoot.z - 1.5);
     await sleep(3000);
     await cue('cue bed Alex occupied');
@@ -653,7 +654,6 @@ function titlesOf(bot, t) { return bot.since(t, 'set_title_text').map(p => JSON.
 test('v08:unmasking (heartbeat, flickering lights, expose it, bring it down, lights back)', async () => {
     await cue('cue end', 500);
     await S.cmd('time set 18000');
-    for (const tp_ of TORCHES) await S.cmd(`setblock ${tp_.x} ${tp_.y} ${tp_.z} minecraft:torch`, 100);
     await S.cmd('effect give Alex minecraft:resistance 600 4');
     await S.cmd('effect give Sam minecraft:resistance 600 4');
     await S.cmd('effect give Alex minecraft:saturation 600 1');
@@ -662,6 +662,10 @@ test('v08:unmasking (heartbeat, flickering lights, expose it, bring it down, lig
     await tp(A, UNMASK.x + 0.5, -60, UNMASK.z + 0.5);
     await tp(B, UNMASK.x + 2.5, -60, UNMASK.z + 1.5);
     await sleep(1500);
+    for (const pos of TORCHES) {
+        const placed = await S.cmd(`setblock ${pos.x} ${pos.y} ${pos.z} minecraft:torch`,250);
+        check(!/not loaded/i.test(placed),'Unmasking torch fixture chunk was unloaded');
+    }
     const t = A.mark();
     const out = await cue('cue unmasking', 1000);
     check(/Unmasking begins/.test(out), 'cue failed: ' + out);
@@ -717,10 +721,12 @@ test('v08:unmasking (heartbeat, flickering lights, expose it, bring it down, lig
 test('v08:blackout (no death; wake elsewhere; your things are in one of the chests)', async () => {
     await cue('cue end', 500);
     await S.cmd('effect clear Alex');
+    await S.cmd('gamerule keepInventory false');
     await S.cmd('effect give Sam minecraft:resistance 600 4');
     await S.cmd('clear Alex');
-    await S.cmd('give Alex minecraft:diamond_sword');
+    await S.cmd('give Alex minecraft:diamond_sword[minecraft:damage=17]');
     await S.cmd('give Alex minecraft:apple 7');
+    await S.cmd('give Alex minecraft:stick 2176'); // fills the remaining 34 main slots
     await S.cmd('item replace entity Alex armor.head with minecraft:iron_helmet');
     await tp(A, UNMASK.x + 30.5, -60, UNMASK.z + 0.5);
     await tp(B, UNMASK.x + 33.5, -60, UNMASK.z + 2.5);
@@ -740,18 +746,57 @@ test('v08:blackout (no death; wake elsewhere; your things are in one of the ches
     const chests = [...new Map(A.blocksSince(t).filter(b => b.name === 'chest').map(b => [b.pos.toString(), b.pos])).values()];
     check(chests.length >= 1, 'no chests placed');
     const withItems = [];
+    let sticksInChests = 0;
     for (const c of chests) {
         const d = await S.cmd(`data get block ${c.x} ${c.y} ${c.z} Items`, 300);
-        if (/diamond_sword/.test(d) && /iron_helmet/.test(d) && /apple/.test(d)) withItems.push(c.toString());
+        sticksInChests += (d.match(/count: 64, Slot: \d+b, id: "minecraft:stick"/g) || []).length * 64;
+        if (/diamond_sword/.test(d) && /apple/.test(d) && /17/.test(d)) withItems.push(c.toString());
     }
-    const stillCarrying = A.bot.inventory.items().filter(i => /diamond_sword|apple|iron_helmet/.test(i.name)).length;
+    check(sticksInChests>0 && itemCount(A,'stick')>0 && sticksInChests+itemCount(A,'stick')===2176,
+        'full chest lost sticks: '+sticksInChests+' stored, '+itemCount(A,'stick')+' in inventory');
+    const inventory = await S.cmd('data get entity Alex Inventory');
+    check(/iron_helmet/.test(inventory),'overflow armor was lost');
     const told = A.chatSince(t).some(c => /one of the chests nearby/.test(c));
     await cue('cue end', 800);
+    await S.cmd('gamerule keepInventory true');
     for (const c of chests) await S.cmd(`setblock ${c.x} ${c.y} ${c.z} minecraft:air`, 100);
     check(withItems.length === 1, `items found in ${withItems.length} chests (of ${chests.length})`);
-    check(stillCarrying === 0, 'Alex still carries ' + stillCarrying + ' of the items');
     check(told, 'Alex was never told where the items went');
-    return `hp ${hp}, woke ${moved.toFixed(0)} blocks away, ${chests.length} chests, items in ${withItems[0]}`;
+    return `hp ${hp}, woke ${moved.toFixed(0)} blocks away, ${chests.length} chests, damaged sword stayed intact, all 2176 sticks accounted for`;
+});
+
+test('qa:unmasking-off (dark pressure and a blackout without mod damage)', async () => {
+    await cue('cue end');
+    await cue('danger off');
+    await S.cmd('gamerule naturalRegeneration false');
+    await S.cmd('effect clear Alex');
+    await S.cmd('effect clear Sam');
+    await S.cmd('effect give Alex instant_health 1 4');
+    await S.cmd('effect give Alex saturation 1 4');
+    await S.cmd('clear Alex');
+    await S.cmd('give Alex iron_ingot 7');
+    await tp(A,132.5,-60,-80.5);
+    await tp(B,134.5,-60,-79.5);
+    await sleep(1200);
+    const health = A.bot.health, food = A.bot.food;
+    const t = A.mark();
+    try {
+        check(/Unmasking begins/.test(await cue('cue unmasking')), 'could not start the non-damaging Unmasking');
+        check(await A.waitUntil(() => titlesOf(A,t).some(x => /UNMASKING/.test(x)), 26000), 'clone warning never ended');
+        // A regular active Unmasking would drain here and the clone has time to get to the group.
+        await sleep(12500);
+        check(A.bot.health===health && A.bot.food===food,'dark pressure or the clone changed health or food');
+        const sprint = await S.cmd('tick sprint 5000');
+        check(!/unknown|cannot/i.test(sprint),'could not advance to the timeout: '+sprint);
+        check(await A.waitUntil(() => titlesOf(A,t).some(x => /BLACKOUT/.test(x)),45000),'timeout did not cause a blackout');
+        check(A.bot.health===health && A.bot.food===food,'blackout changed health or food');
+        check(A.chatSince(t).some(line => /things are in one of the chests/.test(line)), 'blackout did not announce lost inventory');
+    } finally {
+        await cue('cue end');
+        await S.cmd('gamerule naturalRegeneration true');
+        await cue('danger lethal');
+    }
+    return 'Health and food stayed constant during the active encounter and at timeout. The blackout still made chests.';
 });
 
 // Start at a particular dawn in the disposable bot world. Only edit SavedData with the server stopped.
@@ -768,6 +813,8 @@ function alexUuid() {
     return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
 async function duesFixture(ledger) {
+    await S.cmd('gamerule doDaylightCycle false');
+    await S.cmd('time set 1000');
     const id = alexUuid();
     A.quit(); B.quit();
     await S.stop();
@@ -776,6 +823,7 @@ async function duesFixture(ledger) {
     world.season.value.storyStart = nbt.long(0n);
     world.season.value.playTicks = nbt.long(26n * 1200n);
     world.intensity = nbt.string('standard');
+    delete world.lastBedScareNight;
     world.dues = nbt.comp({
         enabled: nbt.byte(1), betrayal: nbt.byte(0), dawn: nbt.long(10n), worldDay: nbt.long(0n),
         players: nbt.comp({ [id]: nbt.comp({ ledger: nbt.string(JSON.stringify(ledger)), history: nbt.list(nbt.string([])) }) }),
@@ -845,19 +893,39 @@ test('v08:dues-consequence (private notice and intact lost property)', async () 
     await tp(A,at.x+0.5,-60,at.z+0.5);
     const contents = await S.cmd(`data get block ${at.x} ${at.y} ${at.z} Items`);
     check(/diamond_pickaxe/.test(contents) && /Alex pick/.test(contents) && /17/.test(contents), 'damaged named item missing: '+contents);
-    return 'Named pick with original damage in chest '+distance.toFixed(0)+' blocks away.';
+    // Load a second valid section of the ring. A relocation never needs to open an unloaded destination.
+    await S.cmd('forceload add 663 -64 722 64',1700);
+    await S.cmd('time set 24001',1400);
+    await S.cmd('time set 48001',1400);
+    const relocated = await savedLedger();
+    check(relocated.chest!==l.chest,'untouched chest did not move after two dawns');
+    const next = unpackPos(relocated.chest);
+    await S.cmd('time set 1000');
+    A.quit(); B.quit();
+    await S.stop();
+    S = new Server(JAR);
+    await S.start(false);
+    A = new Bot('Alex'); B = new Bot('Sam');
+    await A.join(); await B.join();
+    await tp(A,next.x+0.5,-60,next.z+0.5);
+    const recovered = await S.cmd(`data get block ${next.x} ${next.y} ${next.z} Items`);
+    check(/diamond_pickaxe/.test(recovered) && /Alex pick/.test(recovered) && /17/.test(recovered),
+        'relocated chest lost the pick after restarting: '+recovered);
+    check((await savedLedger()).chest===relocated.chest,'restart lost the current clue');
+    await S.cmd('forceload remove 663 -64 722 64');
+    return 'Named pick first placed '+distance.toFixed(0)+' blocks away, relocated after two dawns, and still had its name and damage after restart.';
 });
-test('v08:dues-night (Sam alone skips at 100% after Alex loses a bed)', async () => {
+test('v08:dues-night (Sam alone skips at 100% after Alex loses a bed and Dues is paused)', async () => {
     await duesFixture({debt:78});
     await tp(A,500.5,-60,0.5); await tp(B,5.5,-60,24.5);
     await S.cmd('give Alex red_bed');
     await S.cmd('setblock 501 -60 0 chest');
-    const t = A.mark();
     for (let i=0;i<20 && itemCount(A,'red_bed');i++) {
         const chest = await A.bot.openContainer(A.bot.blockAt(new Vec3(501,-60,0)));
         chest.close(); await sleep(200);
     }
     check(!itemCount(A,'red_bed') && (await savedLedger()).bed, 'bed was not put in lost property');
+    await cue('dues off');
     await S.cmd('gamerule playersSleepingPercentage 100');
     await S.cmd('time set 13500');
     await S.cmd('gamerule doDaylightCycle true');
@@ -869,6 +937,95 @@ test('v08:dues-night (Sam alone skips at 100% after Alex loses a bed)', async ()
     }
     check(B.bot.time.timeOfDay<12000 && !A.bot.isSleeping, 'Sam sleeping alone did not advance the day');
     return '100% gamerule, two online players, one actual sleeper; daylight advanced.';
+});
+
+test('qa:kill-switch (restore private lights and cancel a queued collapse)', async () => {
+    await cue('cue end');
+    await cue('danger hurts');
+    await S.cmd('time set 1000');
+    await S.cmd('fill 392 -51 -6 408 -50 6 stone');
+    await tp(A,400.5,-49,0.5);
+    await tp(B,404.5,-49,2.5);
+    const view = A.mark();
+    const out = await cue('cue trap Alex lightsout');
+    check(/lights around Alex are going out/i.test(out), 'could not cue lights out: '+out);
+    const dark = await A.waitUntil(() => A.blocksSince(view).find(b => b.name==='air' && b.pos.y===-49),5000);
+    check(dark && B.blockAt(dark.pos)==='torch', 'Alex and Sam did not see different torch states');
+    await cue('enabled false');
+    check(await A.waitUntil(() => A.blockAt(dark.pos)==='torch',3000), 'disabled world left a fake dark torch');
+    const disabled = await cue('cue trap Alex lightsout');
+    check(/disabled/.test(disabled), 'disabled world accepted a trap: '+disabled);
+    await cue('enabled true');
+    await tp(A,398.5,-49,0.5);
+    await S.cmd('gamemode creative Alex');
+    check(/survival player/.test(await cue('cue trap Alex collapse')), 'creative player was eligible for a trap');
+    await S.cmd('gamemode survival Alex');
+    // Queue both console commands together, before the collapse's 16-tick wind-up can finish.
+    const queued = await S.cmd('understudy cue trap Alex collapse\nunderstudy enabled false',1200);
+    await cue('enabled true');
+    check(/floor under Alex is cracking/i.test(queued), 'collapse was not queued: '+queued);
+    check(await execIf('block 398 -50 0 minecraft:stone'), 'floor broke after disabling the mod');
+    return 'Only Alex saw the dark torch. Disabling restored it immediately and left the queued floor intact.';
+});
+
+test('qa:sleep-percentages (four players use vanilla 0, 50 and 100 percent thresholds)', async () => {
+    await duesFixture({});
+    // Disable surprises while measuring vanilla counting. This case uses four connected survival players.
+    await cue('enabled false');
+    const extra = [new Bot('Jordan'),new Bot('Taylor')];
+    try {
+        for (const bot of extra) await bot.join();
+        const group = [A,B,...extra];
+        for (let i=0;i<group.length;i++) {
+            const x = 8+i*3;
+            await S.cmd(`setblock ${x} -60 25 red_bed[facing=south,part=foot]`);
+            await S.cmd(`setblock ${x} -60 26 red_bed[facing=south,part=head]`);
+            await tp(group[i],x+0.5,-60,24);
+        }
+        async function bed(bot,i) {
+            await bot.bot.sleep(bot.bot.blockAt(new Vec3(8+i*3,-60,26)));
+        }
+        for (const [percentage,n] of [[0,1],[50,2],[100,4]]) {
+            await S.cmd(`gamerule playersSleepingPercentage ${percentage}`);
+            await S.cmd('time set 14000');
+            await S.cmd('gamerule doDaylightCycle true');
+            for (let i=0;i<n-1;i++) await bed(group[i],i);
+            await sleep(5600);
+            check(A.bot.time.timeOfDay>12000,`${percentage}% skipped with only ${n-1} sleepers`);
+            await bed(group[n-1],n-1);
+            check(await A.waitUntil(() => A.bot.time.timeOfDay<12000,9000),`${percentage}% failed to skip with ${n} sleepers`);
+            await S.cmd('gamerule doDaylightCycle false');
+        }
+    } finally {
+        for (const bot of extra) bot.quit();
+        await S.cmd('gamerule doDaylightCycle false');
+        await S.cmd('gamerule playersSleepingPercentage 100');
+        await cue('enabled true');
+    }
+    return 'With four players, one, two and four sleepers were required at 0%, 50% and 100%.';
+});
+
+test('qa:dawn (partial credit once and forget removes the ledger)', async () => {
+    const task = {action:'mine', target:'minecraft:dirt', label:'Mine {n} dirt',
+        dimension:'minecraft:overworld',place:0,amount:4,twist:'ANY'};
+    await duesFixture({task,progress:2,debt:40,issued:10});
+    await S.cmd('time set 24001',1300);
+    let ledger = await savedLedger();
+    check(ledger.late && ledger.debt===47.5,'partial credit: '+JSON.stringify(ledger));
+    await S.cmd('time set 1000',1300);
+    await S.cmd('time set 24001',1300);
+    ledger = await savedLedger();
+    check(ledger.task && ledger.debt===47.5,'replaying dawn charged or replaced the task');
+    await S.cmd('kill Alex',1200);
+    check(await A.waitUntil(() => A.bot.health>0,7000),'Alex never respawned');
+    ledger = await savedLedger();
+    check(ledger.task && ledger.debt===47.5,'dying changed the task or debt');
+    const mark = B.mark();
+    await B.say('/understudy dues Alex');
+    check(!B.chatSince(mark).some(s => s.includes('Mine 4 dirt')), 'non-op read Alex’s note');
+    await A.say('/understudy forget me');
+    check(/No open task.*Debt 0/.test(await cue('dues Alex')), 'forget kept debt or task');
+    return 'Half progress charged 7.5 once, debt survived death, a non-op could not read the note, and forget cleared the ledger.';
 });
 
 // ---------------------------------------------------------------- runner

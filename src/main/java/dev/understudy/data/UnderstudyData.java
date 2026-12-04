@@ -49,6 +49,7 @@ public class UnderstudyData extends SavedData {
     /** Who the Understudy has announced it will play next ("Tonight it plays: Sam"), or null. */
     @org.jetbrains.annotations.Nullable public UUID nextRole;
     /** The last night number that got its title card. */
+    public long lastBedScareNight = Long.MIN_VALUE;
     public long lastTitledNight = Long.MIN_VALUE;
     /** Not saved: the event log listens here. */
     public transient java.util.function.Consumer<PlaybillEntry> playbillListener;
@@ -150,6 +151,7 @@ public class UnderstudyData extends SavedData {
         tag.put("recast", recastTags);
         tag.putBoolean("fairPlay", fairPlay);
         if (nextRole != null) tag.putUUID("nextRole", nextRole);
+        tag.putLong("lastBedScareNight", lastBedScareNight);
         tag.putLong("lastTitledNight", lastTitledNight);
         return tag;
     }
@@ -185,6 +187,7 @@ public class UnderstudyData extends SavedData {
         }
         data.fairPlay = !tag.contains("fairPlay") || tag.getBoolean("fairPlay");
         if (tag.hasUUID("nextRole")) data.nextRole = tag.getUUID("nextRole");
+        if (tag.contains("lastBedScareNight")) data.lastBedScareNight = tag.getLong("lastBedScareNight");
         data.lastTitledNight = tag.contains("lastTitledNight") ? tag.getLong("lastTitledNight") : Long.MIN_VALUE;
         return data;
     }

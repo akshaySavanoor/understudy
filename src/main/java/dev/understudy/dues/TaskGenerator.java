@@ -30,6 +30,7 @@ public final class TaskGenerator {
         double perMinute, int affinity, Set<Twist> twists) {}
     public record Task(
         String action, String target, String label, String dimension, long place, int amount, Twist twist) {
+        public boolean social() { return target.startsWith("friend/"); }
         public String identity() {
             return action + "|" + target + "|" + amount + "|" + twist;
         }

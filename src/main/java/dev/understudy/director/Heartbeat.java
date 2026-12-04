@@ -50,6 +50,11 @@ final class Heartbeat {
         return Math.round(DRAIN_START_TICKS - (DRAIN_START_TICKS - DRAIN_MIN_TICKS) * f);
     }
 
+    /** The darkness advances every 30 seconds after the warning or a Spotlight pause. */
+    static int pressureLevel(long ticksSincePause) {
+        return (int) Math.clamp(ticksSincePause / 600, 0, 3);
+    }
+
     /** The clone's health: 45 with one player, 60 with two, and so on. */
     static int cloneHealth(int players) {
         return CLONE_BASE_HEALTH + CLONE_HEALTH_PER_PLAYER * Math.max(1, players);

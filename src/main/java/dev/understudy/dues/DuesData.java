@@ -17,9 +17,13 @@ public final class DuesData {
         double debt;
         int progress, run, streak, minuteTicks, buildSamples, samples;
         long issued, lastCalled = -1;
+        long partnerOfflineSince;
+        boolean freeSwapOffered;
+        long presentAtDawn = -1;
         boolean rerolled, late;
         Map<String, Long> portals = new HashMap<>();
         long chest, origin, moved;
+        transient long moveRetryAt, searchRetryAt;
         String chestDim = "", clue = "", contents = "";
         boolean bed, exactClue, costume, costumePending;
         String luredMob = "";

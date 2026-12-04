@@ -122,6 +122,8 @@ public final class SplitCast {
      */
     @Nullable
     public String start(ServerPlayer viewer, CastMember member, @Nullable Kind kind, boolean forced) {
+        if (!director.running()) return "The Understudy is disabled on this world.";
+        if (!Stagecraft.vulnerable(viewer)) return "This scene needs a survival viewer.";
         if (active()) return "A scene is already running.";
         if (director.isPerforming()) return "A Stand-In is running.";
         if (!member.isCast()) return member.name + " is not in the cast (no consent).";

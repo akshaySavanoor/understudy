@@ -5,6 +5,14 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HeartbeatTest {
+    @Test void nonDamagingPressureStepsUpAndCaps() {
+        assertEquals(0, Heartbeat.pressureLevel(599));
+        assertEquals(1, Heartbeat.pressureLevel(600));
+        assertEquals(2, Heartbeat.pressureLevel(1200));
+        assertEquals(3, Heartbeat.pressureLevel(1800));
+        assertEquals(3, Heartbeat.pressureLevel(8000));
+    }
+
     @Test
     void calmFarAwayAndHealthy() {
         assertEquals(Heartbeat.CALM_BPM, Heartbeat.bpm(Double.MAX_VALUE, 20));

@@ -193,18 +193,17 @@ s.append(Paragraph('The Unmasking is rare: at most once a session, when two or m
 s.append(table([
     ('Warning', 'Your heartbeat starts. The dark pulses with it, and the torches near you go out on every beat.'),
     ('The clone', 'It wears one of your faces and copies that player live. It changes faces when the dark beats.'),
-    ('The drain', 'Everyone slowly loses health, faster the longer nobody exposes it. Hiding doesn\'t help.'),
+    ('The dark', 'With hurts or lethal, the drain stops at one heart. With danger off, the dark presses in with longer pulses, slowness and a faster clone. Its hits briefly blind you.'),
     ('Spotlight', 'Shine it at the clone (you see the beam): it\'s exposed for a few seconds. Only then can swords and arrows '
-     'hurt it. Each exposure pauses the drain and gives everyone a heart back. Shine it at a real friend and they\'re '
+     'hurt it. Each exposure pauses the pressure. With hurts or lethal it gives everyone a heart back. Shine it at a real friend and they\'re '
      'blinded for a moment, and the clone takes another face.'),
     ('Blackout', 'If it would kill you, you black out instead and wake up nearby on low health. Your things are in one of '
-     'three chests close by (the other two are empty).'),
+     'three chests close by. With danger off, a timeout blackout keeps your health and food.'),
     ('The end', 'Kill it and it takes a bow and the lights come back. If it outlasts you, it leaves wearing one of your faces '
      'and plays that person next.'),
 ], [30 * mm, 150 * mm], header=('Part', 'What happens')))
-s.append(Paragraph('The Spotlight: craft a spyglass, glowstone dust and paper together (any shape), or take it from the Tools '
-                   'creative tab. Right-click it at a suspect up to 32 blocks away. Outside the Unmasking it recharges in a '
-                   'minute: on the Understudy it forces it out; on a real friend they glow and you hear clapping.', NOTE))
+s.append(Paragraph('Craft the Spotlight with a spyglass, glowstone dust and paper. Right-click at a suspect up to 32 blocks away. '
+                   'Outside the Unmasking, it forces out the Understudy or makes a real friend glow. It recharges in one minute.', NOTE))
 
 # ---------------------------------------------------------------- 4. settings
 s.append(Paragraph('3. Stage manager: settings and information', H1))
@@ -260,12 +259,14 @@ s.append(table([
 s.append(Paragraph('Paying off debt', H2))
 s.append(Paragraph('Debt grows while a task is open and rises faster at night. Each missed dawn counts the work '
                    'you already did. Finish the next day for half credit. Three completed notes in a row earn extra '
-                   'relief, and debt cools on free days. Death keeps your debt. Creator speeds up the changes.', BODY))
+                   'relief, and debt cools on free days. Death keeps your debt. Creator speeds up the changes. Social notes pause debt '
+                   'while your partner is unreachable. After ten real minutes offline, reroll gives you a free solo note. '
+                   'If they are still offline at the late deadline, you get a free day.', BODY))
 s.append(Paragraph('Finding your things', H2))
 s.append(Paragraph('If your food spoils or your bed is taken, you get a private message. Taken gear goes into a chest '
-                   '150-300 blocks away. Read the clue book. An unclaimed chest can move after two game days, and paying '
+                   '150-300 blocks away. Read the clue book. An untouched chest can move after two game days when both areas are loaded. Paying '
                    'your note reveals its exact coordinates. If your bed was taken, the others can still sleep through '
-                   'the night. If you see the Understudy wearing your gear, shine the Spotlight on it or bring it down.', BODY))
+                   'the night, even while Dues is paused. If it wears your gear, shine the Spotlight on it or bring it down.', BODY))
 
 def footer(canvas, doc):
     canvas.saveState()

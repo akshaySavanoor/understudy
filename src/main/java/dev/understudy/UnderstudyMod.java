@@ -43,6 +43,7 @@ public class UnderstudyMod implements ModInitializer {
                     .sized(0.6F, 1.8F)
                     .eyeHeight(1.62F)
                     .clientTrackingRange(10)
+                    .noSave()
                     .build("understudy"));
 
     public static final Item SPOTLIGHT = Registry.register(BuiltInRegistries.ITEM, id("spotlight"),

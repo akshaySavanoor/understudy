@@ -64,7 +64,7 @@ final class Tension {
         List<ServerPlayer> players = new ArrayList<>(director.server().getPlayerList().getPlayers());
         Collections.shuffle(players, random);
         for (ServerPlayer p : players) {
-            if (p.isSpectator() || !p.isAlive()) continue;
+            if (!Stagecraft.vulnerable(p)) continue;
             Dread d = dreadOf(p.getUUID());
             Situation s = sense(p, false);
             d.feel(s, pacing.rate());
