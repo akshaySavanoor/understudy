@@ -1078,6 +1078,11 @@ public class Director {
 
     /** Fabric's sleep check. @return a reason they can't sleep, or null to let vanilla decide */
     @Nullable
+    /** A player hit or clicked a block: per-viewer fake blocks dissolve when touched. */
+    public void onTouchBlock(ServerPlayer player, BlockPos pos) {
+        splitCast.onTouchBlock(player, pos);
+    }
+
     public net.minecraft.world.entity.player.Player.BedSleepingProblem allowSleep(ServerPlayer player, BlockPos head) {
         if (!running()) return null;
         return insomnia.allowSleep(player, head);

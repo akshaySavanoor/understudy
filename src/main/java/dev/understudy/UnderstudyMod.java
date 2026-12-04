@@ -5,6 +5,7 @@ import dev.understudy.director.Director;
 import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.item.SpotlightItem;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import dev.understudy.net.FakeChatPayload;
@@ -14,6 +15,8 @@ import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -95,6 +98,21 @@ public class UnderstudyMod implements ModInitializer {
         });
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
             if (director != null) director.onRespawn(newPlayer);
+        });
+
+        // Evidence only exists on one screen: touching it shows the real (empty) block before the client's break
+        // prediction is acknowledged, otherwise the fake block comes back.
+        AttackBlockCallback.EVENT.register((player, level, hand, pos, direction) -> {
+            if (director != null && !level.isClientSide && player instanceof net.minecraft.server.level.ServerPlayer sp) {
+                director.onTouchBlock(sp, pos);
+            }
+            return InteractionResult.PASS;
+        });
+        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (director != null && !level.isClientSide && player instanceof net.minecraft.server.level.ServerPlayer sp) {
+                director.onTouchBlock(sp, hit.getBlockPos());
+            }
+            return InteractionResult.PASS;
         });
 
         // Some nights, you can't sleep.
