@@ -294,10 +294,10 @@ without spaces (Chinese, Japanese) replay whole lines.
 
 - **Nothing is recorded until a player consents.** Voice is a separate opt-in.
 - **Only public chat** is learned. `/msg`, `/tell` and commands are never read.
-- **Everything stays on the server**, in the world folder:
+- **Everything is saved on your server**, in the world folder:
   - `<world>/data/understudy.dat`: chat lines, places, palette, the Playbill and settings
   - `<world>/understudy/voice/<player-uuid>.clips`: voice clips
-- **Nothing is uploaded.** There's no AI, no voice cloning and no external service.
+- **Nothing is sent anywhere else.** The data only lives on whatever computer runs the server (your PC, or Aternos if you host there), just like your builds and chests. There's no AI, no voice cloning and no website, cloud or external service.
 - **Fake chat lines are never signed as the real player**, so they can't be reported to Mojang as that
   player's words.
 - `/understudy forget me` and `consent none` delete your data, stop any scene of you, and replace your name in

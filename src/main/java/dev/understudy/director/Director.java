@@ -268,8 +268,8 @@ public class Director {
                 .append(Component.literal("[Understudy] ").withStyle(ChatFormatting.DARK_RED))
                 .append(Component.literal("This world runs the Understudy horror mod. With your permission it learns "
                         + "how you chat in public, where you walk and which blocks you build with, then may pretend "
-                        + "to be you while you're offline. Everything stays in this world's save. Nothing is uploaded, "
-                        + "no AI, no voice. /msg and commands are never read.\n").withStyle(ChatFormatting.GRAY))
+                        + "to be you while you're offline. Everything is saved on this server, in the world folder, "
+                        + "and is never sent anywhere else. No AI. /msg and commands are never read.\n").withStyle(ChatFormatting.GRAY))
                 .append(button("[Join the cast]", "/understudy consent all", "Chat style + habits", ChatFormatting.GREEN))
                 .append(" ")
                 .append(button("[Habits only]", "/understudy consent habits", "It can look and move like you, but never speaks as you", ChatFormatting.YELLOW))
