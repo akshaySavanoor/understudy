@@ -24,8 +24,8 @@ public record PlaybillEntry(long timeMillis, String castName, List<String> witne
     }
 
     public static PlaybillEntry load(CompoundTag tag) {
-        return new PlaybillEntry(tag.getLong("t"), tag.getString("cast"), fromList(tag.getList("w", Tag.TAG_STRING)),
-                fromList(tag.getList("l", Tag.TAG_STRING)), tag.getInt("b"), tag.getString("exit"));
+        return new PlaybillEntry(tag.getLongOr("t", 0L), tag.getStringOr("cast", ""), fromList(tag.getListOrEmpty("w")),
+                fromList(tag.getListOrEmpty("l")), tag.getIntOr("b", 0), tag.getStringOr("exit", ""));
     }
 
     private static ListTag toList(List<String> values) {
@@ -36,7 +36,7 @@ public record PlaybillEntry(long timeMillis, String castName, List<String> witne
 
     private static List<String> fromList(ListTag list) {
         List<String> out = new ArrayList<>();
-        for (Tag t : list) out.add(t.getAsString());
+        for (Tag t : list) out.add(dev.understudy.data.Nbt.string(t));
         return out;
     }
 }

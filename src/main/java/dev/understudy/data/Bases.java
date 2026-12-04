@@ -3,7 +3,6 @@ package dev.understudy.data;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.LongArrayTag;
-import net.minecraft.world.level.ChunkPos;
 
 import java.util.HashMap;
 import java.util.Iterator;
@@ -24,7 +23,7 @@ public final class Bases {
 
     public void add(String dimension, BlockPos pos, boolean important) {
         Map<Long, Integer> dim = chunks.computeIfAbsent(dimension, d -> new HashMap<>());
-        dim.merge(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4), important ? IMPORTANT_WEIGHT : 1,
+        dim.merge(chunkKey(pos.getX() >> 4, pos.getZ() >> 4), important ? IMPORTANT_WEIGHT : 1,
                 (a, b) -> Math.min(1_000_000, a + b));
         if (dim.size() > MAX_CHUNKS) forgetWeakest(dim);
     }
@@ -46,7 +45,7 @@ public final class Bases {
         int cz = pos.getZ() >> 4;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                if (dim.getOrDefault(ChunkPos.asLong(cx + dx, cz + dz), 0) >= minimum) return true;
+                if (dim.getOrDefault(chunkKey(cx + dx, cz + dz), 0) >= minimum) return true;
             }
         }
         return false;
@@ -92,12 +91,17 @@ public final class Bases {
 
     public static Bases load(CompoundTag tag) {
         Bases b = new Bases();
-        for (String dim : tag.getAllKeys()) {
-            long[] flat = tag.getLongArray(dim);
+        for (String dim : tag.keySet()) {
+            long[] flat = tag.getLongArray(dim).orElse(new long[0]);
             Map<Long, Integer> m = new HashMap<>();
             for (int i = 0; i + 1 < flat.length; i += 2) m.put(flat[i], (int) Math.min(Integer.MAX_VALUE, flat[i + 1]));
             if (!m.isEmpty()) b.chunks.put(dim, m);
         }
         return b;
+    }
+
+    /** Same key as ChunkPos.pack. Written out so this class doesn't load ChunkPos (which needs the game bootstrapped). */
+    static long chunkKey(int x, int z) {
+        return x & 0xFFFFFFFFL | (z & 0xFFFFFFFFL) << 32;
     }
 }

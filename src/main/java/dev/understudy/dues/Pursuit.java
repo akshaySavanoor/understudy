@@ -11,9 +11,9 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.NeutralMob;
-import net.minecraft.world.entity.animal.Bee;
-import net.minecraft.world.entity.animal.Wolf;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.animal.bee.Bee;
+import net.minecraft.world.entity.animal.wolf.Wolf;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 
 /** Briefly redirect idle local mobs. Revoke the target on a safety/setting change, logout or shutdown. */
@@ -26,7 +26,7 @@ final class Pursuit {
     }
 
     Mob start(ServerPlayer player, boolean includeWildlife, boolean lethal) {
-        var level = player.serverLevel();
+        var level = player.level();
         var mobs = level.getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(24),
             m
             -> (m instanceof Zombie
@@ -63,8 +63,8 @@ final class Pursuit {
         return director.data().enabled && director.data().dues.enabled && director.danger() != Danger.OFF
             && !director.unmaskingActive() && c.mob.isAlive() && c.target.isAlive() && !c.target.hasDisconnected()
             && c.target.level() == c.mob.level() && c.target.level().getGameTime() < c.end
-            && !LostProperty.protectedAt(director, c.target.serverLevel(), c.target.blockPosition())
-            && !LostProperty.protectedAt(director, c.target.serverLevel(), c.mob.blockPosition());
+            && !LostProperty.protectedAt(director, c.target.level(), c.target.blockPosition())
+            && !LostProperty.protectedAt(director, c.target.level(), c.mob.blockPosition());
     }
     void tick() {
         Iterator<Chase> iter = active.values().iterator();

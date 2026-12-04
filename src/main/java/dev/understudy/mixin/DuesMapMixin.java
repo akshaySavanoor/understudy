@@ -15,10 +15,10 @@ import org.spongepowered.asm.mixin.injection.callback.*;
 abstract class DuesMapMixin {
     @Redirect(method = "use",
         at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/world/item/MapItem;create(Lnet/minecraft/world/level/Level;IIBZZ)Lnet/minecraft/"
+            target = "Lnet/minecraft/world/item/MapItem;create(Lnet/minecraft/server/level/ServerLevel;IIBZZ)Lnet/minecraft/"
                      + "world/item/ItemStack;"))
     private ItemStack
-    map(Level level, int x, int z, byte scale, boolean track, boolean unlimited, Level usedLevel, Player player,
+    map(net.minecraft.server.level.ServerLevel level, int x, int z, byte scale, boolean track, boolean unlimited, Level usedLevel, Player player,
         net.minecraft.world.InteractionHand hand) {
         ItemStack map = MapItem.create(level, x, z, scale, track, unlimited);
         if (player instanceof ServerPlayer p && UnderstudyMod.director() != null)

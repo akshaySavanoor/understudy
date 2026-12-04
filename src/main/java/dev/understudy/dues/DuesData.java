@@ -76,19 +76,19 @@ public final class DuesData {
         DuesData data = new DuesData();
         if (!tag.contains("enabled"))
             return data;
-        data.enabled = tag.getBoolean("enabled");
-        data.betrayal = tag.getBoolean("betrayal");
-        data.dawn = tag.getLong("dawn");
-        data.lastWorldDay = tag.getLong("worldDay");
-        CompoundTag entries = tag.getCompound("players"), reserved = tag.getCompound("victims");
-        for (String id : entries.getAllKeys()) {
-            CompoundTag value = entries.getCompound(id);
-            Ledger p = JSON.fromJson(value.getString("ledger"), Ledger.class);
-            for (Tag key : value.getList("history", Tag.TAG_STRING)) p.memory.exact.add(key.getAsString());
+        data.enabled = tag.getBooleanOr("enabled", false);
+        data.betrayal = tag.getBooleanOr("betrayal", false);
+        data.dawn = tag.getLongOr("dawn", 0L);
+        data.lastWorldDay = tag.getLongOr("worldDay", 0L);
+        CompoundTag entries = tag.getCompoundOrEmpty("players"), reserved = tag.getCompoundOrEmpty("victims");
+        for (String id : entries.keySet()) {
+            CompoundTag value = entries.getCompoundOrEmpty(id);
+            Ledger p = JSON.fromJson(value.getStringOr("ledger", ""), Ledger.class);
+            for (Tag key : value.getListOrEmpty("history")) p.memory.exact.add(dev.understudy.data.Nbt.string(key));
             data.players.put(UUID.fromString(id), p);
         }
-        for (String id : reserved.getAllKeys()) data.victims.put(UUID.fromString(id), reserved.getLong(id));
-        for (Tag e : tag.getList("placed", Tag.TAG_STRING)) data.placed.addLast(e.getAsString());
+        for (String id : reserved.keySet()) data.victims.put(UUID.fromString(id), reserved.getLongOr(id, 0L));
+        for (Tag e : tag.getListOrEmpty("placed")) data.placed.addLast(dev.understudy.data.Nbt.string(e));
         return data;
     }
 }

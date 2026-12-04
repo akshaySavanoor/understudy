@@ -13,7 +13,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.server.network.Filterable;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -92,10 +92,10 @@ final class Contradictions {
     @Nullable
     String split(ServerPlayer viewer) {
         CastMember member = companion(viewer);
-        if (member == null) return "Nobody in the cast is standing with " + viewer.getGameProfile().getName() + ".";
+        if (member == null) return "Nobody in the cast is standing with " + viewer.getGameProfile().name() + ".";
         ServerLevel level = (ServerLevel) viewer.level();
         BlockPos spot = spotInView(viewer, level, 20, 40);
-        if (spot == null) return "No open ground in front of " + viewer.getGameProfile().getName() + ".";
+        if (spot == null) return "No open ground in front of " + viewer.getGameProfile().name() + ".";
         UnderstudyEntity body = body(viewer, level, member, spot);
         if (body == null) return "Could not create the body.";
         figures.add(new Figure(viewer.getUUID(), level, body, Act.WAVE, director.ticks() + SPLIT_TICKS));
@@ -147,7 +147,7 @@ final class Contradictions {
         ServerPlayer friend = friends.get(random.nextInt(friends.size()));
         List<AdvancementHolder> options = new ArrayList<>();
         for (String id : LIES) {
-            AdvancementHolder h = director.server().getAdvancements().get(ResourceLocation.withDefaultNamespace(id));
+            AdvancementHolder h = director.server().getAdvancements().get(Identifier.withDefaultNamespace(id));
             if (h == null || h.value().display().isEmpty()) continue;
             if (friend.getAdvancements().getOrStartProgress(h).isDone()) continue;
             // Something they can deny on the spot: Nether/End advancements while they're in the Overworld, and so on.
@@ -157,16 +157,15 @@ final class Contradictions {
             if (end && friend.level().dimension() == net.minecraft.world.level.Level.END) continue;
             options.add(h);
         }
-        if (options.isEmpty()) return friend.getGameProfile().getName() + " already has every advancement we'd fake.";
+        if (options.isEmpty()) return friend.getGameProfile().name() + " already has every advancement we'd fake.";
         AdvancementHolder h = options.get(random.nextInt(options.size()));
         DisplayInfo display = h.value().display().get();
         Component title = display.getTitle();
         MutableComponent shown = ComponentUtils.wrapInSquareBrackets(title.copy().withStyle(display.getType().getChatColor()))
-                .withStyle(s -> s.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
-                        title.copy().withStyle(display.getType().getChatColor()).append("\n").append(display.getDescription()))));
+                .withStyle(s -> s.withHoverEvent(new HoverEvent.ShowText(title.copy().withStyle(display.getType().getChatColor()).append("\n").append(display.getDescription()))));
         viewer.sendSystemMessage(Component.translatable("chat.type.advancement." + display.getType().getSerializedName(),
-                FakePresence.playerName(friend.getUUID(), friend.getGameProfile().getName()), shown));
-        note(viewer, friend.getGameProfile().getName(), "read that " + friend.getGameProfile().getName() + " made the advancement "
+                FakePresence.playerName(friend.getUUID(), friend.getGameProfile().name()), shown));
+        note(viewer, friend.getGameProfile().name(), "read that " + friend.getGameProfile().name() + " made the advancement "
                 + title.getString() + ". They hadn't");
         return null;
     }
@@ -188,7 +187,7 @@ final class Contradictions {
             }
         }
         BlockPos spot = spotOutOfView(viewer, level, 4, 10);
-        if (spot == null) return "No hidden spot for a sign near " + viewer.getGameProfile().getName() + ".";
+        if (spot == null) return "No hidden spot for a sign near " + viewer.getGameProfile().name() + ".";
         if (!sign(level, spot, member, viewer.position())) return "Could not place the sign.";
         note(viewer, member.name, "a sign in " + member.name + "'s words appeared near them. " + member.name + " never placed it");
         return null;
@@ -279,13 +278,13 @@ final class Contradictions {
 
     @Nullable
     private UnderstudyEntity body(ServerPlayer viewer, ServerLevel level, CastMember member, BlockPos spot) {
-        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (body == null) return null;
         body.setOnlyVisibleTo(viewer.getUUID());
         body.setCast(member.id, member.name);
         body.setCustomNameVisible(false);
         body.setNoAi(true);
-        body.moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, 0F, 0F);
+        body.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, 0F, 0F);
         body.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, viewer.getEyePosition());
         level.addFreshEntity(body);
         return body;
@@ -378,7 +377,7 @@ final class Contradictions {
     }
 
     private void note(ServerPlayer p, @Nullable String castName, String what) {
-        String name = p.getGameProfile().getName();
+        String name = p.getGameProfile().name();
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), castName == null ? "nobody" : castName,
                 List.of(name), List.of(), 0, "only " + name + ": " + what));
     }

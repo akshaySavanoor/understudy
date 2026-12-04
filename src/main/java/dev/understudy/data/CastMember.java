@@ -183,7 +183,7 @@ public class CastMember {
 
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
-        tag.putUUID("id", id);
+        dev.understudy.data.Nbt.putUuid(tag, "id", id);
         tag.putString("name", name);
         tag.putBoolean("asked", consentAsked);
         tag.putBoolean("chat", chatConsent);
@@ -246,59 +246,59 @@ public class CastMember {
     }
 
     public static CastMember load(CompoundTag tag) {
-        CastMember m = new CastMember(tag.getUUID("id"), tag.getString("name"));
-        m.consentAsked = tag.getBoolean("asked");
-        m.chatConsent = tag.getBoolean("chat");
-        m.habitsConsent = tag.getBoolean("habits");
-        if (tag.contains("skin")) m.skinValue = tag.getString("skin");
-        if (tag.contains("skinSig")) m.skinSignature = tag.getString("skinSig");
-        m.samples = tag.getLong("samples");
-        m.playTicks = tag.getLong("playTicks");
-        m.notesRound = tag.getInt("notesRound");
-        for (Tag t : tag.getList("lines", Tag.TAG_STRING)) m.lines.add(t.getAsString());
-        for (Tag t : tag.getList("calls", Tag.TAG_STRING)) m.callLines.add(t.getAsString());
-        for (Tag t : tag.getList("lineLedger", Tag.TAG_COMPOUND)) {
+        CastMember m = new CastMember(dev.understudy.data.Nbt.uuid(tag, "id"), tag.getStringOr("name", ""));
+        m.consentAsked = tag.getBooleanOr("asked", false);
+        m.chatConsent = tag.getBooleanOr("chat", false);
+        m.habitsConsent = tag.getBooleanOr("habits", false);
+        if (tag.contains("skin")) m.skinValue = tag.getStringOr("skin", "");
+        if (tag.contains("skinSig")) m.skinSignature = tag.getStringOr("skinSig", "");
+        m.samples = tag.getLongOr("samples", 0L);
+        m.playTicks = tag.getLongOr("playTicks", 0L);
+        m.notesRound = tag.getIntOr("notesRound", 0);
+        for (Tag t : tag.getListOrEmpty("lines")) m.lines.add(dev.understudy.data.Nbt.string(t));
+        for (Tag t : tag.getListOrEmpty("calls")) m.callLines.add(dev.understudy.data.Nbt.string(t));
+        for (Tag t : tag.getListOrEmpty("lineLedger")) {
             CompoundTag lt = (CompoundTag) t;
-            String text = lt.getString("t");
+            String text = lt.getStringOr("t", "");
             if (!m.lines.contains(text) && !m.callLines.contains(text)) continue;
-            HeardRecord r = new HeardRecord(LineRole.parse(lt.getString("r")));
-            readIds(lt.getList("h", Tag.TAG_INT_ARRAY), r.heard);
-            readIds(lt.getList("p", Tag.TAG_INT_ARRAY), r.played);
+            HeardRecord r = new HeardRecord(LineRole.parse(lt.getStringOr("r", "")));
+            readIds(lt.getListOrEmpty("h"), r.heard);
+            readIds(lt.getListOrEmpty("p"), r.played);
             m.lineLedger.put(text, r);
         }
         for (String call : m.callLines) m.lineLedger.computeIfAbsent(call, k -> new HeardRecord(LineRole.CALL)).role = LineRole.CALL;
-        for (Tag t : tag.getList("templatePlays", Tag.TAG_COMPOUND)) {
+        for (Tag t : tag.getListOrEmpty("templatePlays")) {
             CompoundTag tt = (CompoundTag) t;
             Set<UUID> to = new HashSet<>();
-            readIds(tt.getList("p", Tag.TAG_INT_ARRAY), to);
-            m.templatePlays.put(tt.getString("t"), to);
+            readIds(tt.getListOrEmpty("p"), to);
+            m.templatePlays.put(tt.getStringOr("t", ""), to);
         }
-        for (Tag t : tag.getList("cells", Tag.TAG_COMPOUND)) {
+        for (Tag t : tag.getListOrEmpty("cells")) {
             CompoundTag ct = (CompoundTag) t;
-            int[] c = ct.getIntArray("c");
+            int[] c = ct.getIntArray("c").orElse(new int[0]);
             if (c.length != 4) continue;
             long key = ((long) (c[0] >> 2) << 32) | ((c[2] >> 2) & 0xffffffffL);
-            m.cells.computeIfAbsent(ct.getString("d"), d -> new HashMap<>()).put(key, c);
+            m.cells.computeIfAbsent(ct.getStringOr("d", ""), d -> new HashMap<>()).put(key, c);
         }
-        CompoundTag paletteTag = tag.getCompound("palette");
-        for (String k : paletteTag.getAllKeys()) m.palette.put(k, paletteTag.getInt(k));
-        for (Tag t : tag.getList("sites", Tag.TAG_COMPOUND)) {
+        CompoundTag paletteTag = tag.getCompoundOrEmpty("palette");
+        for (String k : paletteTag.keySet()) m.palette.put(k, paletteTag.getIntOr(k, 0));
+        for (Tag t : tag.getListOrEmpty("sites")) {
             CompoundTag st = (CompoundTag) t;
-            m.buildSites.addLast(new BuildSite(st.getString("d"), BlockPos.of(st.getLong("p"))));
+            m.buildSites.addLast(new BuildSite(st.getStringOr("d", ""), BlockPos.of(st.getLongOr("p", 0L))));
         }
         return m;
     }
 
     private static ListTag ids(Set<UUID> ids) {
         ListTag list = new ListTag();
-        for (UUID id : ids) list.add(NbtUtils.createUUID(id));
+        for (UUID id : ids) list.add(dev.understudy.data.Nbt.uuidTag(id));
         return list;
     }
 
     private static void readIds(ListTag list, Set<UUID> into) {
         for (Tag t : list) {
             try {
-                into.add(NbtUtils.loadUUID(t));
+                into.add(dev.understudy.data.Nbt.uuid(t));
             } catch (IllegalArgumentException e) {
                 // a damaged id is just forgotten
             }

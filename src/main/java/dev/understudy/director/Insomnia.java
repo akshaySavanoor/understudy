@@ -111,7 +111,7 @@ final class Insomnia {
     }
 
     private long night() {
-        return night(director.server().overworld().getDayTime());
+        return night(director.server().overworld().getOverworldClockTime());
     }
 
     /** Stage-manager cue: the next time {@code p} tries to sleep, this happens. */
@@ -125,7 +125,7 @@ final class Insomnia {
     @Nullable
     Player.BedSleepingProblem allowSleep(ServerPlayer p, BlockPos head) {
         // Clicking a bed by day only sets the spawn point: nothing to do with sleep. Too far away: vanilla says so.
-        if (!p.level().isNight() && !p.level().isThundering()) return null;
+        if (!p.level().isDarkOutside() && !p.level().isThundering()) return null;
         if (p.position().distanceTo(Vec3.atBottomCenterOf(head)) > 3.5) return null;
         long night = night();
         if (!availableTonight()) return null;
@@ -171,8 +171,9 @@ final class Insomnia {
      * Set it the way vanilla does ("Respawn point set"), then refuse.
      */
     private static Player.BedSleepingProblem refuse(ServerPlayer p, BlockPos head) {
-        p.setRespawnPosition(p.level().dimension(), head, p.getYRot(), false, true);
-        p.displayClientMessage(Component.translatable("block.minecraft.bed.occupied"), true);
+        p.setRespawnPosition(new ServerPlayer.RespawnConfig(
+                net.minecraft.world.level.storage.LevelData.RespawnData.of(p.level().dimension(), head, p.getYRot(), 0F), false), true);
+        p.sendOverlayMessage(Component.translatable("block.minecraft.bed.occupied"));
         return Player.BedSleepingProblem.OTHER_PROBLEM;
     }
 
@@ -182,15 +183,15 @@ final class Insomnia {
         ServerLevel level = (ServerLevel) p.level();
         BlockState bed = level.getBlockState(head);
         if (!(bed.getBlock() instanceof BedBlock)) return false;
-        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (body == null) return false;
         body.setOnlyVisibleTo(p.getUUID());
-        body.setCast(p.getUUID(), p.getGameProfile().getName());
+        body.setCast(p.getUUID(), p.getGameProfile().name());
         CastMember me = director.data().cast.get(p.getUUID());
         if (me == null || !me.isCast()) body.revealTrueForm();
         body.setCustomNameVisible(false);
         body.setNoAi(true);
-        body.moveTo(head.getX() + 0.5, head.getY() + 0.6875, head.getZ() + 0.5, 0F, 0F);
+        body.snapTo(head.getX() + 0.5, head.getY() + 0.6875, head.getZ() + 0.5, 0F, 0F);
         body.setSleepingPos(head);
         body.setPose(Pose.SLEEPING);
         level.addFreshEntity(body);
@@ -233,15 +234,15 @@ final class Insomnia {
         BlockPos stand = head.relative(facing.getOpposite(), 2);
         if (!Director.standable(level, stand)) stand = head.relative(facing.getOpposite(), 3);
         if (!Director.standable(level, stand)) return;
-        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (body == null) return;
         body.setOnlyVisibleTo(p.getUUID());
-        body.setCast(p.getUUID(), p.getGameProfile().getName());
+        body.setCast(p.getUUID(), p.getGameProfile().name());
         body.revealTrueForm();
         body.setNoAi(true);
         Vec3 to = p.position().subtract(Vec3.atBottomCenterOf(stand));
         float yaw = (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90F;
-        body.moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, yaw, 0F);
+        body.snapTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, yaw, 0F);
         body.setYHeadRot(yaw);
         body.setYBodyRot(yaw);
         level.addFreshEntity(body);
@@ -284,7 +285,7 @@ final class Insomnia {
         BlockPos at = v.body.getSleepingPos().orElse(v.body.blockPosition());
         v.body.stopSleeping();
         v.body.setPose(Pose.STANDING);
-        v.body.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+        v.body.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
         v.body.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, viewer.getEyePosition());
         Stagecraft.stopMusic(viewer);
         Stagecraft.soundFor(viewer, SoundEvents.WOOL_BREAK, SoundSource.HOSTILE, v.body.position(), 0.8F, 0.5F);
@@ -318,7 +319,7 @@ final class Insomnia {
     }
 
     private void note(ServerPlayer p, String what) {
-        String name = p.getGameProfile().getName();
+        String name = p.getGameProfile().name();
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), "nobody", List.of(name), List.of(), 0,
                 "only " + name + " (night): " + what));
     }

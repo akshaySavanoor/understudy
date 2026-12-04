@@ -18,7 +18,7 @@ abstract class DuesConsumeMixin {
         ItemStack item = (ItemStack) (Object) this;
         var d = UnderstudyMod.director();
         if (eater instanceof ServerPlayer p && d != null
-            && (item.getUseAnimation() == UseAnim.EAT || item.getUseAnimation() == UseAnim.DRINK))
+            && (item.getUseAnimation() == ItemUseAnimation.EAT || item.getUseAnimation() == ItemUseAnimation.DRINK))
             d.dues().consumed(p, item);
     }
 }

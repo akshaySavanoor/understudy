@@ -13,7 +13,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
@@ -73,7 +73,7 @@ final class Lure {
     private Lure(Director director, ServerPlayer target, CastMember member, BlockPos dest, String how) {
         this.director = director;
         this.targetId = target.getUUID();
-        this.targetName = target.getGameProfile().getName();
+        this.targetName = target.getGameProfile().name();
         this.member = member;
         this.level = (ServerLevel) target.level();
         this.dest = dest;
@@ -92,7 +92,7 @@ final class Lure {
         if (real == target && !forced) return "A player can't be lured by themselves.";
         if (!forced && real != null && real.level() == level && real.distanceTo(target) < 96) return "The real " + member.name + " is too close.";
         BlockPos dest = pickDestination(director, target, member, forced ? 12 : 30, 120);
-        if (dest == null) return "No place " + member.name + " often goes is 30-120 blocks from " + target.getGameProfile().getName() + " in this dimension.";
+        if (dest == null) return "No place " + member.name + " often goes is 30-120 blocks from " + target.getGameProfile().name() + " in this dimension.";
 
         RandomSource random = RandomSource.create();
         String how;
@@ -114,7 +114,7 @@ final class Lure {
     @Nullable
     private static BlockPos pickDestination(Director director, ServerPlayer target, CastMember member, double min, double max) {
         ServerLevel level = (ServerLevel) target.level();
-        Map<Long, int[]> cells = member.cells.get(level.dimension().location().toString());
+        Map<Long, int[]> cells = member.cells.get(level.dimension().identifier().toString());
         if (cells == null) return null;
         List<BlockPos> underground = new ArrayList<>();
         List<BlockPos> any = new ArrayList<>();
@@ -179,7 +179,7 @@ final class Lure {
     // ---------------------------------------------------------------- the beckon
 
     private void spawnFigure(ServerPlayer target) {
-        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (body == null) {
             figureDone = true;
             return;
@@ -188,9 +188,9 @@ final class Lure {
         body.setCast(member.id, member.name);
         Vec3 to = target.position().subtract(Vec3.atBottomCenterOf(dest));
         float yaw = (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90F;
-        body.moveTo(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5, yaw, 0F);
+        body.snapTo(dest.getX() + 0.5, dest.getY(), dest.getZ() + 0.5, yaw, 0F);
         body.setYHeadRot(yaw);
-        body.finalizeSpawn(level, level.getCurrentDifficultyAt(dest), MobSpawnType.COMMAND, null);
+        body.finalizeSpawn(level, level.getCurrentDifficultyAt(dest), EntitySpawnReason.COMMAND, null);
         hiddenRow = director.server().getPlayerList().getPlayer(member.id) == null;
         if (hiddenRow) FakePresence.showRowTo(target, member, 50, false);
         level.addFreshEntity(body);
@@ -275,13 +275,13 @@ final class Lure {
             for (int dy = 3; dy >= -3; dy--) {
                 BlockPos p = base.above(dy);
                 if (!Director.standable(level, p)) continue;
-                UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+                UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
                 if (body == null) return false;
                 body.setOnlyVisibleTo(targetId);
                 body.setCast(member.id, member.name);
                 body.revealTrueForm();
-                body.moveTo(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, 0F, 0F);
-                body.finalizeSpawn(level, level.getCurrentDifficultyAt(p), MobSpawnType.COMMAND, null);
+                body.snapTo(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, 0F, 0F);
+                body.finalizeSpawn(level, level.getCurrentDifficultyAt(p), EntitySpawnReason.COMMAND, null);
                 var speed = body.getAttribute(Attributes.MOVEMENT_SPEED);
                 if (speed != null) speed.setBaseValue(0.38);
                 level.addFreshEntity(body);

@@ -30,13 +30,13 @@ public final class Stagecraft {
     /** Untouched natural ground: stone, deepslate, tuff, dirt, netherrack... never anything a player would build with. */
     public static boolean isNatural(BlockState state) {
         return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.BASE_STONE_NETHER)
-                || state.is(BlockTags.DIRT) || state.is(Blocks.CALCITE) || state.is(Blocks.SANDSTONE)
+                || state.is(BlockTags.SUBSTRATE_OVERWORLD) || state.is(Blocks.CALCITE) || state.is(Blocks.SANDSTONE)
                 || state.is(Blocks.SMOOTH_BASALT);
     }
 
     /** True if {@code pos} is near anything anyone has built in this dimension, or a cast member's build site. */
     public static boolean inBaseZone(UnderstudyData data, ServerLevel level, BlockPos pos) {
-        String dim = level.dimension().location().toString();
+        String dim = level.dimension().identifier().toString();
         if (data.bases.near(dim, pos)) return true;
         for (CastMember m : data.cast.values()) {
             for (CastMember.BuildSite site : m.buildSites) {
@@ -48,7 +48,7 @@ public final class Stagecraft {
 
     /** Terrain-changing scares also protect isolated player placements. */
     public static boolean protectedBuild(UnderstudyData data, ServerLevel level, BlockPos pos) {
-        return data.bases.anyPlacementNear(level.dimension().location().toString(), pos) || inBaseZone(data, level, pos);
+        return data.bases.anyPlacementNear(level.dimension().identifier().toString(), pos) || inBaseZone(data, level, pos);
     }
 
     /** Beds, chests, furnaces, signs and other blocks with contents or a job, crafting tables, doors: a base. */
@@ -62,7 +62,7 @@ public final class Stagecraft {
 
     static boolean nearSpawn(ServerLevel level, BlockPos pos) {
         if (level.dimension() != Level.OVERWORLD) return false;
-        BlockPos spawn = level.getSharedSpawnPos();
+        BlockPos spawn = level.getRespawnData().pos();
         return Math.hypot(spawn.getX() - pos.getX(), spawn.getZ() - pos.getZ()) <= SPAWN_RADIUS;
     }
 

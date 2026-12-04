@@ -75,7 +75,7 @@ W2 = [46 * mm, 134 * mm]
 
 s = []
 s.append(Paragraph('UNDERSTUDY', H_TITLE))
-s.append(Paragraph('Command guide for testers  |  version 0.9  |  Minecraft Java 1.21.1 (Fabric)', H_SUB))
+s.append(Paragraph('Command guide for testers  |  version 0.9  |  Minecraft Java 26.1.2 (Fabric)', H_SUB))
 
 s.append(Paragraph('How to use this guide', H1))
 s.append(Paragraph(

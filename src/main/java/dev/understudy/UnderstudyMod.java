@@ -5,7 +5,7 @@ import dev.understudy.director.Director;
 import dev.understudy.director.Speech;
 import dev.understudy.entity.UnderstudyEntity;
 import dev.understudy.item.SpotlightItem;
-import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
@@ -14,7 +14,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
-import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
@@ -25,7 +25,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import org.jetbrains.annotations.Nullable;
@@ -44,16 +44,17 @@ public class UnderstudyMod implements ModInitializer {
                     .eyeHeight(1.62F)
                     .clientTrackingRange(10)
                     .noSave()
-                    .build("understudy"));
+                    .build(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE, id("understudy"))));
 
     public static final Item SPOTLIGHT = Registry.register(BuiltInRegistries.ITEM, id("spotlight"),
-            new SpotlightItem(new Item.Properties().stacksTo(1)));
+            new SpotlightItem(new Item.Properties().stacksTo(1)
+                    .setId(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.ITEM, id("spotlight")))));
 
     @Nullable
     private static Director director;
 
-    public static ResourceLocation id(String path) {
-        return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
+    public static Identifier id(String path) {
+        return Identifier.fromNamespaceAndPath(MOD_ID, path);
     }
 
     /** The director for the running server, or null when no server is running. */
@@ -64,9 +65,17 @@ public class UnderstudyMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        // Test harness only (bot-tests/lib.js sets it): its bots are vanilla clients, which Fabric API would turn away
+        // because of our entity and item. Never set this on a real server; players need the mod anyway.
+        if (Boolean.getBoolean("understudy.vanillaBots")) {
+            net.fabricmc.fabric.api.event.registry.RegistryAttributeHolder.get(BuiltInRegistries.ENTITY_TYPE)
+                    .addAttribute(net.fabricmc.fabric.api.event.registry.RegistryAttribute.OPTIONAL);
+            net.fabricmc.fabric.api.event.registry.RegistryAttributeHolder.get(BuiltInRegistries.ITEM)
+                    .addAttribute(net.fabricmc.fabric.api.event.registry.RegistryAttribute.OPTIONAL);
+        }
         FabricDefaultAttributeRegistry.register(UNDERSTUDY, UnderstudyEntity.createAttributes());
-        PayloadTypeRegistry.playS2C().register(FakeChatPayload.TYPE, FakeChatPayload.CODEC);
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(entries -> entries.accept(SPOTLIGHT));
+        PayloadTypeRegistry.clientboundPlay().register(FakeChatPayload.TYPE, FakeChatPayload.CODEC);
+        CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(output -> output.accept(SPOTLIGHT));
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> director = new Director(server));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
@@ -98,19 +107,19 @@ public class UnderstudyMod implements ModInitializer {
         // Evidence only exists on one screen: touching it shows the real (empty) block before the client's break
         // prediction is acknowledged, otherwise the fake block comes back.
         AttackBlockCallback.EVENT.register((player, level, hand, pos, direction) -> {
-            if (director != null && !level.isClientSide && player instanceof net.minecraft.server.level.ServerPlayer sp) {
+            if (director != null && !level.isClientSide() && player instanceof net.minecraft.server.level.ServerPlayer sp) {
                 director.onTouchBlock(sp, pos);
             }
             return InteractionResult.PASS;
         });
         UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
-            if (director != null && !level.isClientSide && player instanceof net.minecraft.server.level.ServerPlayer sp) {
+            if (director != null && !level.isClientSide() && player instanceof net.minecraft.server.level.ServerPlayer sp) {
                 director.onTouchBlock(sp, hit.getBlockPos());
             }
             return InteractionResult.PASS;
         });
 
-        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
+        ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> {
             if (director != null) director.onChangedDimension(player);
         });
 

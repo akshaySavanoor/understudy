@@ -49,7 +49,7 @@ public final class Custody {
 
         CompoundTag save() {
             CompoundTag t = new CompoundTag();
-            t.putUUID("owner", owner);
+            dev.understudy.data.Nbt.putUuid(t, "owner", owner);
             t.putString("kind", kind);
             t.putString("dim", dim);
             t.putLong("dest", dest);
@@ -63,9 +63,9 @@ public final class Custody {
 
         static Record load(CompoundTag t) {
             List<Tag> items = new ArrayList<>();
-            for (Tag i : t.getList("items", Tag.TAG_COMPOUND)) items.add(i);
-            Record r = new Record(t.getUUID("owner"), t.getString("kind"), t.getString("dim"), t.getLong("dest"),
-                    t.getLong("source"), items, t.getLong("created"));
+            for (Tag i : t.getListOrEmpty("items")) items.add(i);
+            Record r = new Record(dev.understudy.data.Nbt.uuid(t, "owner"), t.getStringOr("kind", ""), t.getStringOr("dim", ""), t.getLongOr("dest", 0L),
+                    t.getLongOr("source", 0L), items, t.getLongOr("created", 0L));
             r.restored = true;
             return r;
         }

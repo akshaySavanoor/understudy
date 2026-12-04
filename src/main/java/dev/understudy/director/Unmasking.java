@@ -27,7 +27,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
@@ -183,7 +183,7 @@ public final class Unmasking {
         for (ServerPlayer anchor : director.server().getPlayerList().getPlayers()) {
             if (!Stagecraft.vulnerable(anchor)) continue;
             ServerLevel level = (ServerLevel) anchor.level();
-            boolean night = level.dimension() == Level.OVERWORLD && level.isNight();
+            boolean night = level.dimension() == Level.OVERWORLD && level.isDarkOutside();
             boolean dark = Stagecraft.underground(anchor)
                     || level.getMaxLocalRawBrightness(BlockPos.containing(anchor.getEyePosition())) <= 4;
             if (!night && !dark) continue;
@@ -223,7 +223,7 @@ public final class Unmasking {
             Stagecraft.soundFor(p, SoundEvents.AMBIENT_CAVE.value(), SoundSource.AMBIENT, p.position(), 1.0F, 0.6F);
             Stagecraft.soundFor(p, SoundEvents.AMBIENT_SOUL_SAND_VALLEY_MOOD.value(), SoundSource.AMBIENT, p.position(), 0.8F, 0.7F);
             nextBeat.put(p.getUUID(), now + 20 + random.nextInt(20));
-            witnesses.add(p.getGameProfile().getName());
+            witnesses.add(p.getGameProfile().name());
             refreshLights(p);
         }
         director.programme().log("The Unmasking begins (" + String.join(", ", witnesses) + ")" + (forced ? " [cued]" : ""));
@@ -345,7 +345,7 @@ public final class Unmasking {
                 bpm >= 110 ? 1.0F : 0.7F, bpm >= 110 ? 1.2F : 1.0F);
         int pressure = darkPressure(director.ticks());
         keepDark(p);
-        if (pressure >= 2) ModEffects.give(p, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 25, 0, false, false));
+        if (pressure >= 2) ModEffects.give(p, new MobEffectInstance(MobEffects.SLOWNESS, 25, 0, false, false));
         if (director.ticks() % 100 < gap) refreshLights(p);
         gutter(p, bpm);
         // The dark half of a beat: the only moment it moves or changes faces.
@@ -463,21 +463,21 @@ public final class Unmasking {
             end(false, "it found nowhere to stand");
             return;
         }
-        UnderstudyEntity e = UnderstudyMod.UNDERSTUDY.create(level);
+        UnderstudyEntity e = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (e == null) {
             end(false, "could not create it");
             return;
         }
         ServerPlayer face = pickFace(alive, null);
         if (face != null) {
-            e.setCast(face.getUUID(), face.getGameProfile().getName());
+            e.setCast(face.getUUID(), face.getGameProfile().name());
             wearing = face.getUUID();
             lastWorn = wearing;
         } else {
             e.revealTrueForm();
         }
-        e.moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, random.nextFloat() * 360F, 0F);
-        e.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), MobSpawnType.COMMAND, null);
+        e.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, random.nextFloat() * 360F, 0F);
+        e.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), EntitySpawnReason.COMMAND, null);
         var speed = e.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null) speed.setBaseValue(0.30);
         var damage = e.getAttribute(Attributes.ATTACK_DAMAGE);
@@ -535,7 +535,7 @@ public final class Unmasking {
             swapPending = true;
         }
         if (now % 20 == 0) {
-            for (ServerPlayer p : alive) if (p.hasLineOfSight(e)) witnesses.add(p.getGameProfile().getName());
+            for (ServerPlayer p : alive) if (p.hasLineOfSight(e)) witnesses.add(p.getGameProfile().name());
         }
         copyWorn(now);
         tickDrain(now, alive);
@@ -558,7 +558,7 @@ public final class Unmasking {
                 ModEffects.give(target, new MobEffectInstance(MobEffects.BLINDNESS, 24, 0, false, false));
                 panicUntil.put(target.getUUID(), now + 40);
                 nextBeat.put(target.getUUID(), now);
-            } else e.doHurtTarget(target);
+            } else e.doHurtTarget(level, target);
         }
     }
 
@@ -621,7 +621,7 @@ public final class Unmasking {
             if (face != null) {
                 wearing = face.getUUID();
                 lastWorn = wearing;
-                e.wearCostume(face.getUUID(), face.getGameProfile().getName());
+                e.wearCostume(face.getUUID(), face.getGameProfile().name());
             }
         }
         // Lost or far behind: it steps out of the dark behind someone.
@@ -644,7 +644,7 @@ public final class Unmasking {
         lastExposure = now;
         drainPausedUntil = now + DRAIN_PAUSE_TICKS;
         nextDrain = drainPausedUntil + Heartbeat.drainInterval(0);
-        witnesses.add(accuser.getGameProfile().getName());
+        witnesses.add(accuser.getGameProfile().name());
         if (fresh) {
             exposures++;
             wearing = null;
@@ -657,7 +657,7 @@ public final class Unmasking {
             level.playSound(null, e.blockPosition(), SoundEvents.WARDEN_ROAR, SoundSource.HOSTILE, 2.0F, 1.6F);
             for (ServerPlayer p : players()) {
                 if (Stagecraft.vulnerable(p) && director.danger() != Danger.OFF) p.heal(EXPOSURE_HEAL);
-                p.displayClientMessage(Component.literal("EXPOSED. Hit it now!").withStyle(ChatFormatting.GOLD), true);
+                p.sendOverlayMessage(Component.literal("EXPOSED. Hit it now!").withStyle(ChatFormatting.GOLD));
             }
         }
         damage(SPOTLIGHT_DAMAGE, null);
@@ -668,9 +668,9 @@ public final class Unmasking {
         if (!participants.contains(accuser.getUUID()) || !participants.contains(accused.getUUID())) return;
         ModEffects.give(accused, new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false));
         swapPending = true;
-        accuser.displayClientMessage(Component.literal("That was the real " + accused.getGameProfile().getName() + ".")
-                .withStyle(ChatFormatting.DARK_RED), true);
-        notes.add(accuser.getGameProfile().getName() + " lit up the real " + accused.getGameProfile().getName());
+        accuser.sendOverlayMessage(Component.literal("That was the real " + accused.getGameProfile().name() + ".")
+                .withStyle(ChatFormatting.DARK_RED));
+        notes.add(accuser.getGameProfile().name() + " lit up the real " + accused.getGameProfile().name());
     }
 
     /**
@@ -682,7 +682,7 @@ public final class Unmasking {
         if (e == null || phase != Phase.ACTIVE || !(source.getEntity() instanceof ServerPlayer attacker)
                 || !Stagecraft.vulnerable(attacker) || !participants.contains(attacker.getUUID())) return false;
         if (!exposed()) {
-            level.playSound(null, e.blockPosition(), SoundEvents.SHIELD_BLOCK, SoundSource.HOSTILE, 0.6F, 0.5F);
+            level.playSound(null, e.blockPosition(), SoundEvents.SHIELD_BLOCK.value(), SoundSource.HOSTILE, 0.6F, 0.5F);
             return false;
         }
         damage(amount, source);
@@ -696,8 +696,8 @@ public final class Unmasking {
         if (source != null) level.broadcastDamageEvent(e, source);
         level.playSound(null, e.blockPosition(), SoundEvents.PLAYER_HURT, SoundSource.HOSTILE, 1.0F, 0.6F);
         for (ServerPlayer p : players()) {
-            p.displayClientMessage(Component.literal("It's breaking: " + Math.round(100 * health / maxHealth) + "%")
-                    .withStyle(ChatFormatting.GOLD), true);
+            p.sendOverlayMessage(Component.literal("It's breaking: " + Math.round(100 * health / maxHealth) + "%")
+                    .withStyle(ChatFormatting.GOLD));
         }
         if (health <= 0) {
             phase = Phase.BOW;
@@ -755,22 +755,22 @@ public final class Unmasking {
         if (wake != null) director.schedule(1, () -> {
             ServerPlayer now = director.server().getPlayerList().getPlayer(id);
             if (now != null && now.level() == level && now.isAlive()) {
-                now.teleportTo(level, wake.getX() + 0.5, wake.getY(), wake.getZ() + 0.5, now.getYRot(), now.getXRot());
+                dev.understudy.Mc.teleport(now, level, wake.getX() + 0.5, wake.getY(), wake.getZ() + 0.5, now.getYRot(), now.getXRot());
             }
         });
         p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 50, 20));
         p.connection.send(new ClientboundSetTitleTextPacket(Component.literal("OUT OF THE SHOW").withStyle(ChatFormatting.DARK_RED)));
         p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("It's up to the others now.")
                 .withStyle(ChatFormatting.GRAY)));
-        notes.add(p.getGameProfile().getName() + " blacked out twice and sat out the rest");
-        director.programme().log("Unmasking: " + p.getGameProfile().getName() + " blacked out again and is out of the show");
+        notes.add(p.getGameProfile().name() + " blacked out twice and sat out the rest");
+        director.programme().log("Unmasking: " + p.getGameProfile().name() + " blacked out again and is out of the show");
     }
 
     private void blackout(ServerPlayer p) {
         UUID id = p.getUUID();
         blackedOut.add(id);
         lastBlackout = director.ticks();
-        String name = p.getGameProfile().getName();
+        String name = p.getGameProfile().name();
         if (director.danger() != Danger.OFF) {
             p.setHealth(BLACKOUT_HEALTH);
             p.getFoodData().setSaturation(0);
@@ -778,7 +778,7 @@ public final class Unmasking {
             p.clearFire();
         }
         ModEffects.give(p, new MobEffectInstance(MobEffects.BLINDNESS, 80, 0, false, false));
-        ModEffects.give(p, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 80, 1, false, false));
+        ModEffects.give(p, new MobEffectInstance(MobEffects.SLOWNESS, 80, 1, false, false));
         Stagecraft.soundFor(p, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, p.position(), 1.0F, 0.6F);
 
         BlockPos from = p.blockPosition();
@@ -812,7 +812,7 @@ public final class Unmasking {
         if (wake != null) director.schedule(1, () -> {
             ServerPlayer now = director.server().getPlayerList().getPlayer(id);
             if (now != null && now.level() == level && now.isAlive()) {
-                now.teleportTo(level, wake.getX() + 0.5, wake.getY(), wake.getZ() + 0.5, now.getYRot(), now.getXRot());
+                dev.understudy.Mc.teleport(now, level, wake.getX() + 0.5, wake.getY(), wake.getZ() + 0.5, now.getYRot(), now.getXRot());
             }
         });
         p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 50, 20));
@@ -958,10 +958,10 @@ public final class Unmasking {
     }
 
     private void removeEffects(ServerPlayer p) {
-        if (director.danger() == Danger.OFF) p.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
-        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.MUSIC_BIOME_DEEP_DARK.value().getLocation(), SoundSource.MUSIC));
-        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_CAVE.value().getLocation(), SoundSource.AMBIENT));
-        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_SOUL_SAND_VALLEY_MOOD.value().getLocation(), SoundSource.AMBIENT));
+        if (director.danger() == Danger.OFF) p.removeEffect(MobEffects.SLOWNESS);
+        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.MUSIC_BIOME_DEEP_DARK.value().location(), SoundSource.MUSIC));
+        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_CAVE.value().location(), SoundSource.AMBIENT));
+        p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_SOUL_SAND_VALLEY_MOOD.value().location(), SoundSource.AMBIENT));
         p.removeEffect(MobEffects.DARKNESS);
         p.removeEffect(MobEffects.BLINDNESS);
     }

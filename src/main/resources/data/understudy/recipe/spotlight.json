@@ -2,9 +2,9 @@
   "type": "minecraft:crafting_shapeless",
   "category": "equipment",
   "ingredients": [
-    { "item": "minecraft:spyglass" },
-    { "item": "minecraft:glowstone_dust" },
-    { "item": "minecraft:paper" }
+    "minecraft:spyglass",
+    "minecraft:glowstone_dust",
+    "minecraft:paper"
   ],
   "result": { "id": "understudy:spotlight", "count": 1 }
 }

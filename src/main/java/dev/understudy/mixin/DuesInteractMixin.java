@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.*;
 
-@Mixin(net.minecraft.advancements.critereon.PlayerInteractTrigger.class)
+@Mixin(net.minecraft.advancements.criterion.PlayerInteractTrigger.class)
 abstract class DuesInteractMixin {
     @Inject(method = "trigger(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/item/ItemStack;Lnet/"
                      + "minecraft/world/entity/Entity;)V",
@@ -21,9 +21,9 @@ abstract class DuesInteractMixin {
         var d = UnderstudyMod.director();
         if (d == null)
             return;
-        if (target instanceof net.minecraft.world.entity.animal.Sheep s && s.isSheared() && original.is(Items.SHEARS))
+        if (target instanceof net.minecraft.world.entity.animal.sheep.Sheep s && s.isSheared() && original.is(Items.SHEARS))
             d.dues().event(p, "shear", "sheep", 1);
-        if (target instanceof net.minecraft.world.entity.animal.Cow && original.is(Items.BUCKET))
+        if (target instanceof net.minecraft.world.entity.animal.cow.Cow && original.is(Items.BUCKET))
             d.dues().event(p, "milk", "cow", 1);
         if (target instanceof net.minecraft.world.entity.monster.piglin.Piglin && original.is(Items.GOLD_INGOT))
             d.dues().event(p, "barter", "piglin", 1);

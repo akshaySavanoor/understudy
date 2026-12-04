@@ -2,7 +2,7 @@
 
 **A Minecraft horror mod that learns your friends, plays them while they're away, and then comes for you.**
 
-Minecraft Java **1.21.1** · **Fabric** · server and every player · version 0.9.1 (alpha)
+Minecraft Java **26.1.2** · **Fabric** · server and every player · version 0.9.1 (alpha)
 
 > You log in to your shared base. *"Sam joined the game."* Sam walks to the farm the way Sam always does,
 > types "ok da" the way Sam always types, adds a few planks to the wall, and logs off.
@@ -249,9 +249,9 @@ Scares built to survive a Discord call: you saw it, your friend truthfully says 
 
 | | |
 |---|---|
-| Minecraft | Java Edition **1.21.1** |
+| Minecraft | Java Edition **26.1.2** |
 | Loader | **Fabric Loader** 0.16 or newer |
-| Required mod | **Fabric API** for 1.21.1 |
+| Required mod | **Fabric API** for 26.1.2 |
 | Where | **Server and every player** need the same mods |
 | Players | The scares need **2+ players** for real games; a solo test mode exists (see §5) |
 | Skins | Copying real skins needs an **online-mode** server (normal accounts). Offline-mode shows default skins. |
@@ -265,12 +265,12 @@ deleted from the world the first time 0.8 starts.)
 ## 3. Install (every player)
 
 1. Download the Fabric installer: <https://fabricmc.net/use/installer/>
-2. Run it → **Client** → Minecraft **1.21.1** → **Install**.
-3. In the Minecraft Launcher pick the **fabric-loader-1.21.1** profile, press **Play** once, then close the game.
+2. Run it → **Client** → Minecraft **26.1.2** → **Install**.
+3. In the Minecraft Launcher pick the **fabric-loader-26.1.2** profile, press **Play** once, then close the game.
    This creates the `mods` folder.
 4. Put these jars in your `mods` folder:
-   - `understudy-0.9.1+1.21.1.jar`
-   - `fabric-api-…+1.21.1.jar`
+   - `understudy-0.9.1+26.1.2.jar`
+   - `fabric-api-…+26.1.2.jar`
 
    | System | Mods folder |
    |---|---|
@@ -278,7 +278,7 @@ deleted from the world the first time 0.8 starts.)
    | Mac | Finder → Go → Go to Folder → `~/Library/Application Support/minecraft/mods` |
    | Linux | `~/.minecraft/mods` |
 
-5. Start the game with the **fabric-loader-1.21.1** profile.
+5. Start the game with the **fabric-loader-26.1.2** profile.
 
 If you had an older Understudy jar, delete it first; only one version may be in the folder. You can also remove
 Simple Voice Chat if you only installed it for Understudy.
@@ -290,7 +290,7 @@ Simple Voice Chat if you only installed it for Understudy.
 ### A. Your own computer (testing, or friends on the same Wi-Fi)
 Use the **play kit** (`Understudy-Play-Kit.zip`). It contains a ready server folder with the mods.
 
-1. Install **Java 21**: <https://adoptium.net/temurin/releases/?version=21>. On Windows choose the `.msi` and tick
+1. Install **Java 25**: <https://adoptium.net/temurin/releases/?version=25>. On Windows choose the `.msi` and tick
    "Add to PATH".
 2. Open `server/` and double-click **`start-server.bat`** (Windows) or **`start-server.command`** (Mac; the
    first time, right-click → Open).
@@ -312,7 +312,7 @@ accepted. You can't upload your own jar there.
 1. Publish Understudy on Modrinth as **Public** (Unlisted projects don't show up for Aternos).
 2. In the Aternos panel go to **Mods** → **"Missing something?"** and suggest
    `https://modrinth.com/mod/understudy`. Aternos reviews it by hand, which takes days to weeks.
-3. Once it's listed: set **Software → Fabric → 1.21.1**, install **Understudy** and **Fabric API**, and start.
+3. Once it's listed: set **Software → Fabric → 26.1.2**, install **Understudy** and **Fabric API**, and start.
 4. Every friend installs the same mods (§3) and joins your Aternos address.
 5. Make yourself operator in the Aternos panel (Players → Operators) to use the stage-manager commands.
 
@@ -516,8 +516,10 @@ Nobody ever gets the same replay twice; it would rather stay silent than repeat 
 
 - **Nothing is learned until a player consents.**
 - **Only public chat** is learned. `/msg`, `/tell` and commands are never read.
-- **Everything is saved on your server**, in the world folder: `<world>/data/understudy.dat` (chat lines, "come
-  here" lines, places, palette, play time, where people have built, the story, the Playbill and settings).
+- **Everything is saved on your server**, in the world folder: `<world>/data/understudy/understudy.dat` (chat lines, "come
+  here" lines, places, palette, play time, where people have built, the story, the Playbill and settings). Worlds
+  played with the 1.21.1 version kept it in `<world>/data/understudy.dat`; it is read once on the first start and left
+  in place.
 - Dues stores the note, progress, debt, task history and lost-property clue in the world. `/understudy forget me` clears your account and gives you a final clue for outstanding property.
 - **Nothing is sent anywhere else.** The data only lives on whatever computer runs the server (your PC, or Aternos if you host there), just like your builds and chests. There's no AI and no website, cloud or external service.
 - **Fake chat lines are never signed as the real player**, so they can't be reported to Mojang as that
@@ -548,7 +550,7 @@ Nobody ever gets the same replay twice; it would rather stay silent than repeat 
 
 | Problem | Fix |
 |---|---|
-| **"Failed to synchronize registry data" / mismatched mods** when joining | Everyone needs the **same** Minecraft version (1.21.1), Fabric, and the same Understudy / Fabric API versions as the server. Delete old Understudy jars. |
+| **"Failed to synchronize registry data" / mismatched mods** when joining | Everyone needs the **same** Minecraft version (26.1.2), Fabric, and the same Understudy / Fabric API versions as the server. Delete old Understudy jars. |
 | **The copy has a default Steve or Alex skin** | The server is in offline mode (`online-mode=false`). Real skins need `online-mode=true` and real accounts. |
 | **"The Understudy hasn't learned where X walks yet"** | X must walk around (on the ground, not flying or riding) while in the cast. On `creator`, about 2 minutes is enough. |
 | **"No spot X often visits is loaded and out of sight right now"** | Move 10+ blocks away from X's usual area, but stay within about 160 blocks so the chunks are loaded. |
@@ -571,7 +573,7 @@ Nobody ever gets the same replay twice; it would rather stay silent than repeat 
 
 **Build** (needs JDK 21):
 ```bash
-./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.9.1+1.21.1.jar
+./gradlew build          # compiles, runs the tests, builds build/libs/understudy-0.9.1+26.1.2.jar
 ./gradlew test           # tests only
 ./gradlew runServer      # dev server in ./run (set online-mode=false in run/server.properties to test offline)
 ./gradlew runClient --args="--username Sam"   # dev client; open a second one as another name
@@ -614,7 +616,7 @@ each bot actually received. `node run.js "name,name"` runs only matching tests (
 1. `./gradlew build` passes, including the tests; run the bot tests for what changed.
 2. Run the solo test (§5) on a real client.
 3. Bump `mod_version` in `gradle.properties`.
-4. Upload `build/libs/understudy-<version>+1.21.1.jar` to Modrinth (Fabric, 1.21.1). Fabric API is required.
+4. Upload `build/libs/understudy-<version>+26.1.2.jar` to Modrinth (Fabric, 26.1.2). Fabric API is required.
 
 ---
 

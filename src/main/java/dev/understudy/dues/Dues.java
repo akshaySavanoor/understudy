@@ -88,7 +88,7 @@ public final class Dues {
                     withdraw(p, l);
                 if (!betrayal && (l.task != null || l.debt > 0))
                     tell(p, value ? "Your account is active again." : "Your account is paused.");
-                p.serverLevel().updateSleepingPlayerList();
+                p.level().updateSleepingPlayerList();
             }
         }
         dirty();
@@ -154,7 +154,7 @@ public final class Dues {
                 task.note() + "\n\n" + task.dimension().replace("minecraft:", "") + " · Finish by dawn for full credit."
                     + (!reroll ? " One reroll." : "")));
         tell(p, "A torn note arrived. " + task.note());
-        p.serverLevel().updateSleepingPlayerList();
+        p.level().updateSleepingPlayerList();
         return "A private task was issued.";
     }
     private void adjust(Ledger l, double points) {
@@ -188,7 +188,7 @@ public final class Dues {
                 tell(p, (social == SocialNote.Dawn.NORMAL ? "Dawn. Your progress counted. " : "Dawn. No charge while your partner is unavailable. ")
                         + "Finish this note today for half credit. " + status(l));
                 l.run = Math.min(-1, l.run - 1);
-                p.serverLevel().updateSleepingPlayerList();
+                p.level().updateSleepingPlayerList();
                 dirty();
                 return;
             }
@@ -201,7 +201,7 @@ public final class Dues {
         } else {
             freeDay(p, l);
         }
-        p.serverLevel().updateSleepingPlayerList();
+        p.level().updateSleepingPlayerList();
         dirty();
     }
     private void freeDay(ServerPlayer p, Ledger l) {
@@ -240,14 +240,14 @@ public final class Dues {
         if (partner == null || !Stagecraft.vulnerable(partner)) return false;
         var dimension = partner.level().dimension();
         return p.level() == partner.level() || dimension == Level.OVERWORLD
-                || l.portals.containsKey(dimension.location().toString());
+                || l.portals.containsKey(dimension.identifier().toString());
     }
 
     public void tick(long ticks) {
         effects.tick();
         if (ticks % 20 != 0)
             return;
-        long worldDay = Math.floorDiv(d.server().overworld().getDayTime(), 24000);
+        long worldDay = Math.floorDiv(d.server().overworld().getOverworldClockTime(), 24000);
         boolean dawn = DebtRules.newDawn(data.lastWorldDay, worldDay);
         if (data.lastWorldDay == Long.MIN_VALUE || dawn) {
             data.lastWorldDay = worldDay;
@@ -291,7 +291,7 @@ public final class Dues {
                 if (!l.task.social() || reachable(p, l, updatePartner(p, l))) l.minuteTicks += 20;
                 if (l.minuteTicks >= 1200) {
                     l.minuteTicks -= 1200;
-                    adjust(l, d.server().overworld().isNight() ? DebtRules.NIGHT : DebtRules.DAY);
+                    adjust(l, d.server().overworld().isDarkOutside() ? DebtRules.NIGHT : DebtRules.DAY);
                 }
                 observe(p, l);
             }
@@ -305,7 +305,7 @@ public final class Dues {
                     trigger(p, Trigger.SWIM);
                 l.inCave = cave;
                 l.swimming = p.isSwimming();
-                if (ticks % 200 == 0 && d.server().overworld().isNight())
+                if (ticks % 200 == 0 && d.server().overworld().isDarkOutside())
                     trigger(p, Trigger.NIGHT);
             } else
                 property.dismiss(p.getUUID());
@@ -319,7 +319,7 @@ public final class Dues {
         }
         ServerBossEvent bar = bars.computeIfAbsent(p.getUUID(),
             id
-            -> new ServerBossEvent(
+            -> new ServerBossEvent(java.util.UUID.randomUUID(),
                 Component.empty(), BossEvent.BossBarColor.PURPLE, BossEvent.BossBarOverlay.PROGRESS));
         bar.setName(Component.literal(status(l)));
         bar.setProgress((float) (l.debt / DebtRules.CAP));
@@ -335,7 +335,7 @@ public final class Dues {
         Ledger l = data.players.get(id);
         if (l == null || l.chestDim.isEmpty()) return null;
         return GlobalPos.of(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
-                net.minecraft.resources.ResourceLocation.parse(l.chestDim)), BlockPos.of(l.chest));
+                net.minecraft.resources.Identifier.parse(l.chestDim)), BlockPos.of(l.chest));
     }
     /** Danger is off: undo Dues' lava and magma where it's still there. */
     public int revertPlaced() { return effects.revertPlaced(); }
@@ -380,33 +380,33 @@ public final class Dues {
             }
         }
         dirty();
-        p.serverLevel().updateSleepingPlayerList();
+        p.level().updateSleepingPlayerList();
     }
     private void trigger(ServerPlayer p, Trigger t) {
         effects.fire(p, t, p.blockPosition(), p.getMainHandItem());
     }
     private boolean fits(ServerPlayer p, TaskGenerator.Task t) {
-        if (!p.level().dimension().location().toString().equals(t.dimension()) || !permitted(t))
+        if (!p.level().dimension().identifier().toString().equals(t.dimension()) || !permitted(t))
             return false;
         return switch (t.twist()) {
-            case AWAKE -> !data.of(p.getUUID()).slept&& p.level().isNight();
-            case NIGHT -> p.level().isNight();
+            case AWAKE -> !data.of(p.getUUID()).slept&& p.level().isDarkOutside();
+            case NIGHT -> p.level().isDarkOutside();
             case BARE -> p.getArmorValue() == 0;
             case ALONE -> Stagecraft.alone(p);
-            case WOOD -> p.getMainHandItem().getItem() instanceof TieredItem i&& i.getTier() == Tiers.WOOD;
+            case WOOD -> dev.understudy.Mc.woodenTool(p.getMainHandItem());
             case UNSEEN -> !seen(p);
             case RAIN -> p.level().isRainingAt(p.blockPosition());
-            case DAY -> p.level().isDay();
+            case DAY -> p.level().isBrightOutside();
             case BELOW -> Stagecraft.underground(p);
             case WATCH ->
-                !p.serverLevel()
+                !p.level()
                      .getEntitiesOfClass(UnderstudyEntity.class, p.getBoundingBox().inflate(32), e -> e.isVisibleTo(p))
                      .isEmpty();
             default -> true;
         };
     }
     private static boolean seen(ServerPlayer p) {
-        return p.serverLevel().players().stream().anyMatch(o
+        return p.level().players().stream().anyMatch(o
             -> o != p && !o.isSpectator() && o.distanceTo(p) < 48 && o.hasLineOfSight(p)
                 && o.getViewVector(1).dot(p.position().subtract(o.position()).normalize()) > 0.45);
     }
@@ -415,12 +415,12 @@ public final class Dues {
     }
     /** A stand finished brewing; {@code brewers} were within 8 blocks of it. */
     public void standBrewed(ServerLevel level, BlockPos pos, List<UUID> brewers, List<String> potions) {
-        brews.brewed(BrewLedger.key(level.dimension().location().toString(), pos.asLong()),
+        brews.brewed(BrewLedger.key(level.dimension().identifier().toString(), pos.asLong()),
             d.server().overworld().getGameTime(), brewers, potions);
     }
     /** A potion came out of a stand's output slot. Counts only if that stand brewed it for them after the task began. */
     public void potionTaken(ServerPlayer p, BlockPos stand, String potion) {
-        long brewedAt = brews.take(BrewLedger.key(p.level().dimension().location().toString(), stand.asLong()),
+        long brewedAt = brews.take(BrewLedger.key(p.level().dimension().identifier().toString(), stand.asLong()),
             p.getUUID(), potion);
         Ledger l = data.players.get(p.getUUID());
         if (brewedAt >= 0 && l != null && brewedAt >= l.taskStartedAt)
@@ -451,7 +451,7 @@ public final class Dues {
             l.exactClue = true;
             property.clue(p, l);
         }
-        p.serverLevel().updateSleepingPlayerList();
+        p.level().updateSleepingPlayerList();
         bar(p, l);
         dirty();
     }
@@ -507,7 +507,7 @@ public final class Dues {
         BlockPos at = BlockPos.of(t.place());
         boolean match = switch (a) {
             case "survive" ->
-                t.target().equals("outdoors") ? p.level().isNight() && p.level().canSeeSky(p.blockPosition())
+                t.target().equals("outdoors") ? p.level().isDarkOutside() && p.level().canSeeSky(p.blockPosition())
                                               : Stagecraft.underground(p);
             case "reach" -> at.closerThan(p.blockPosition(), 5);
             case "explore" ->
@@ -516,7 +516,7 @@ public final class Dues {
                            .getBiome(p.blockPosition())
                            .is(net.minecraft.resources.ResourceKey.create(
                                net.minecraft.core.registries.Registries.BIOME,
-                               net.minecraft.resources.ResourceLocation.parse(t.target())));
+                               net.minecraft.resources.Identifier.parse(t.target())));
             case "ride" -> p.getVehicle() != null&& DuesContext.id(p.getVehicle().getType()).equals(t.target());
             case "map" -> surveyMap(p, l);
             default -> false;
@@ -531,7 +531,7 @@ public final class Dues {
                         l.ledUntil = p.level().getGameTime() + 200;
                     if (a.equals("creeper") || a.equals("lure")) {
                         var following =
-                            p.serverLevel().getEntitiesOfClass(Monster.class, p.getBoundingBox().inflate(16),
+                            p.level().getEntitiesOfClass(Monster.class, p.getBoundingBox().inflate(16),
                                 mob -> mob.getTarget() == p && (!a.equals("creeper") || mob instanceof Creeper));
                         if (!following.isEmpty()) {
                             l.luredMob = following.getFirst().getStringUUID();
@@ -551,7 +551,7 @@ public final class Dues {
             event(p, a, t.target(), 1);
     }
     private boolean surveyMap(ServerPlayer p, Ledger l) {
-        for (ItemStack s : p.getHandSlots()) {
+        for (ItemStack s : List.of(p.getMainHandItem(), p.getOffhandItem())) {
             var id = s.get(DataComponents.MAP_ID);
             if (id == null || id.id() != l.mapId)
                 continue;
@@ -575,7 +575,7 @@ public final class Dues {
             && (l.bed || enabled() && l.task != null && l.task.twist() == TaskGenerator.Twist.AWAKE && !l.slept);
     }
     public boolean sleep(ServerPlayer p, BlockPos head) {
-        if (!enabled() || !Stagecraft.vulnerable(p) || !p.level().isNight() || !head.closerThan(p.blockPosition(), 4))
+        if (!enabled() || !Stagecraft.vulnerable(p) || !p.level().isDarkOutside() || !head.closerThan(p.blockPosition(), 4))
             return false;
         var l = data.players.get(p.getUUID());
         if (l == null)
@@ -593,7 +593,7 @@ public final class Dues {
         l.building = true;
         if (b instanceof ChestBlock) {
             l.lastChest = at.asLong();
-            l.lastChestDim = p.level().dimension().location().toString();
+            l.lastChestDim = p.level().dimension().identifier().toString();
         }
         if (b instanceof TorchBlock)
             resetTwist(p, TaskGenerator.Twist.DARK);
@@ -614,9 +614,9 @@ public final class Dues {
             return original;
         var replacement =
             (stack.is(ItemTags.FISHES) ? Items.PUFFERFISH : Items.ROTTEN_FLESH).components().get(DataComponents.FOOD);
-        // Consequences already applied the bounded status effect. Preserve the original container.
+        // Consequences already applied the bounded status effect. The bowl or bottle is the item's own, so it stays.
         return new net.minecraft.world.food.FoodProperties(replacement.nutrition(), replacement.saturation(),
-            original.canAlwaysEat(), original.eatSeconds(), original.usingConvertsTo(), List.of());
+            original.canAlwaysEat());
     }
     public boolean bucket(ServerPlayer p, BlockPos at) {
         return effects.fire(p, Trigger.BUCKET, at, ItemStack.EMPTY);
@@ -630,7 +630,7 @@ public final class Dues {
         if (p.portalProcess != null
             && (dim == Level.NETHER && p.portalProcess.isSamePortal((Portal) Blocks.NETHER_PORTAL)
                 || dim == Level.END && p.portalProcess.isSamePortal((Portal) Blocks.END_PORTAL))) {
-            l.portals.put(dim.location().toString(), p.blockPosition().asLong());
+            l.portals.put(dim.identifier().toString(), p.blockPosition().asLong());
             dirty();
         }
         if (p.portalProcess != null)
@@ -641,7 +641,7 @@ public final class Dues {
         if (l != null && l.task != null && l.task.action().equals("steal") && !seen(p)
                 && updatePartner(p, l) != null) {
             var pos = BlockPos.of(l.task.place());
-            if (!p.level().dimension().location().toString().equals(l.task.dimension()) || !p.level().isLoaded(pos)) return;
+            if (!p.level().dimension().identifier().toString().equals(l.task.dimension()) || !p.level().isLoaded(pos)) return;
             var actual = p.level().getBlockEntity(pos);
             if (actual == chest
                 || chest instanceof CompoundContainer pair && actual instanceof Container c && pair.contains(c))
@@ -661,7 +661,7 @@ public final class Dues {
     public boolean socialDamage(ServerPlayer victim, DamageSource source, float amount) {
         if (!enabled() || d.unmaskingActive() || !Stagecraft.vulnerable(victim))
             return true;
-        for (ServerPlayer p : victim.serverLevel().players()) {
+        for (ServerPlayer p : victim.level().players()) {
             Ledger l = data.players.get(p.getUUID());
             if (!Stagecraft.vulnerable(p) || l == null || l.task == null || !l.task.target().equals("friend/" + victim.getUUID())
                 || l.ledUntil < p.level().getGameTime() || p.distanceTo(victim) > 32 || !fits(p, l.task))
@@ -672,7 +672,7 @@ public final class Dues {
                 mob.setTarget(null);
                 mob.getNavigation().stop();
                 victim.addEffect(new net.minecraft.world.effect.MobEffectInstance(
-                    net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 100, 4));
+                    net.minecraft.world.effect.MobEffects.RESISTANCE, 100, 4));
                 tell(victim, "Something pulled you clear. You have a moment to get away.");
                 event(p, "lure", l.task.target(), 1);
                 return false;
@@ -692,7 +692,7 @@ public final class Dues {
                 dirty();
             }
         }
-        for (ServerPlayer p : victim.serverLevel().players()) {
+        for (ServerPlayer p : victim.level().players()) {
             var ledger = data.players.get(p.getUUID());
             if (ledger == null || ledger.task == null || ledger.ledUntil < p.level().getGameTime()
                 || victim.distanceTo(p) > 32)

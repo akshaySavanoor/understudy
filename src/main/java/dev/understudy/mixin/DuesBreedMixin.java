@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.*;
 
-@Mixin(net.minecraft.advancements.critereon.BredAnimalsTrigger.class)
+@Mixin(net.minecraft.advancements.criterion.BredAnimalsTrigger.class)
 abstract class DuesBreedMixin {
     @Inject(method = "trigger(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/world/entity/animal/Animal;Lnet/"
                      + "minecraft/world/entity/animal/Animal;Lnet/minecraft/world/entity/AgeableMob;)V",

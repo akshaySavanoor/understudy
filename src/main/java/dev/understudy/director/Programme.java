@@ -141,7 +141,7 @@ public final class Programme {
         try {
             Path file = director.server().getWorldPath(LevelResource.ROOT).resolve("understudy").resolve("events.log");
             Files.createDirectories(file.getParent());
-            long day = director.server().overworld().getDayTime() / 24000L + 1;
+            long day = director.server().overworld().getOverworldClockTime() / 24000L + 1;
             String line = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new Date()) + "  day " + day + "  " + what + "\n";
             Files.writeString(file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {

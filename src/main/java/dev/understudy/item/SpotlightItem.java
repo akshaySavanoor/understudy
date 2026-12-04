@@ -7,7 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -35,15 +35,15 @@ public class SpotlightItem extends Item {
     }
 
     @Override
-    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+    public InteractionResult use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (level.isClientSide() || !(player instanceof ServerPlayer accuser)) {
-            return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+            return InteractionResult.SUCCESS;
         }
         level.playSound(null, player.blockPosition(), SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 0.8F, 1.6F);
         Director active = UnderstudyMod.director();
         boolean unmasking = active != null && active.unmaskingActive();
-        player.getCooldowns().addCooldown(this, unmasking ? UNMASKING_COOLDOWN_TICKS : COOLDOWN_TICKS);
+        player.getCooldowns().addCooldown(stack, unmasking ? UNMASKING_COOLDOWN_TICKS : COOLDOWN_TICKS);
 
         Vec3 eye = player.getEyePosition();
         Vec3 end = eye.add(player.getViewVector(1.0F).scale(RANGE));
@@ -71,7 +71,7 @@ public class SpotlightItem extends Item {
             if (target instanceof UnderstudyEntity body) director.onSpotlightCaught(accuser, body);
             else if (target instanceof ServerPlayer accused) director.onSpotlightWrong(accuser, accused);
         }
-        return InteractionResultHolder.consume(stack);
+        return InteractionResult.CONSUME;
     }
 
     private static boolean isSuspect(Entity e, ServerPlayer accuser) {

@@ -24,7 +24,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,7 +35,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -210,7 +210,7 @@ public class Director {
      */
     public Danger danger() {
         if (data.danger == Danger.OFF || server.overworld().getDifficulty() == Difficulty.PEACEFUL) return Danger.OFF;
-        if (data.danger == Danger.LETHAL && !server.isPvpAllowed()) return Danger.HURTS;
+        if (data.danger == Danger.LETHAL && !server.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.PVP)) return Danger.HURTS;
         return data.danger;
     }
 
@@ -248,8 +248,8 @@ public class Director {
         calmIfOff();
         dues.tick(ticks);
         if (!running()) return;
-        if (ticks % 20 == 0 && server.overworld().isNight()) {
-            programme.nightfall(Math.floorDiv(server.overworld().getDayTime(), 24000));
+        if (ticks % 20 == 0 && server.overworld().isDarkOutside()) {
+            programme.nightfall(Math.floorDiv(server.overworld().getOverworldClockTime(), 24000));
         }
         if (ticks % SAMPLE_EVERY == 0) sampleHabits();
         if (ticks % 10 == 0) recordTrails();
@@ -316,7 +316,7 @@ public class Director {
         insomnia.end();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             illusions.clear(player.getUUID(), player);
-            player.serverLevel().updateSleepingPlayerList();
+            player.level().updateSleepingPlayerList();
         }
     }
 
@@ -377,7 +377,7 @@ public class Director {
                 if (p != null) restoreRecast(p);
             });
         }
-        CastMember member = data.member(player.getUUID(), player.getGameProfile().getName());
+        CastMember member = data.member(player.getUUID(), player.getGameProfile().name());
         if (member.isCast()) rememberSkin(player, member);
         data.setDirty();
         if (!member.consentAsked) {
@@ -429,7 +429,7 @@ public class Director {
                 for (ServerPlayer p : ((ServerLevel) sender.level()).players()) {
                     if (p != sender && !p.isSpectator()) others.put(p.getUUID(), p.position());
                 }
-                callLearner.onChat(sender.getUUID(), clean, sender.level().dimension().location().toString(),
+                callLearner.onChat(sender.getUUID(), clean, sender.level().dimension().identifier().toString(),
                         sender.position(), ticks, others);
             }
         }
@@ -455,12 +455,12 @@ public class Director {
     public void onBlockPlaced(ServerPlayer player, Block block, BlockPos pos) {
         dues.placed(player, block, pos);
         // Every player's base is protected, whether they joined the cast or not.
-        data.bases.add(player.level().dimension().location().toString(), pos, Stagecraft.isImportant(block));
+        data.bases.add(player.level().dimension().identifier().toString(), pos, Stagecraft.isImportant(block));
         data.setDirty();
         CastMember member = data.cast.get(player.getUUID());
         if (!data.enabled || member == null || !member.isCast()) return;
         member.addPlacement(BuiltInRegistries.BLOCK.getKey(block).toString(),
-                player.level().dimension().location().toString(), pos);
+                player.level().dimension().identifier().toString(), pos);
         data.setDirty();
     }
 
@@ -500,9 +500,9 @@ public class Director {
         UnderstudyData.Recast r = data.recast.remove(player.getUUID());
         if (r == null) return;
         data.setDirty();
-        ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(r.dimension())));
+        ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(r.dimension())));
         if (level == null) level = server.overworld();
-        player.teleportTo(level, r.x(), r.y(), r.z(), player.getYRot(), player.getXRot());
+        dev.understudy.Mc.teleport(player, level, r.x(), r.y(), r.z(), player.getYRot(), player.getXRot());
         player.setGameMode(GameType.byName(r.gameMode(), GameType.SURVIVAL));
         player.sendSystemMessage(Component.literal("You're yourself again. For now.").withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
     }
@@ -589,7 +589,7 @@ public class Director {
             if (member != null && !player.isSpectator()) member.playTicks += SAMPLE_EVERY;
             if (member == null || !member.isCast()) continue;
             if (!player.onGround() || player.isSpectator() || player.isPassenger()) continue;
-            member.addSample(player.level().dimension().location().toString(), player.blockPosition());
+            member.addSample(player.level().dimension().identifier().toString(), player.blockPosition());
             data.setDirty();
         }
     }
@@ -598,7 +598,7 @@ public class Director {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (p.isSpectator()) continue;
             ArrayDeque<TrailPoint> t = trails.computeIfAbsent(p.getUUID(), k -> new ArrayDeque<>());
-            t.addLast(new TrailPoint(ticks, p.level().dimension().location().toString(), p.position()));
+            t.addLast(new TrailPoint(ticks, p.level().dimension().identifier().toString(), p.position()));
             while (t.size() > 40) t.removeFirst();
         }
     }
@@ -606,7 +606,7 @@ public class Director {
     private void learnCalls() {
         for (CallLearner.Learned l : callLearner.tick(ticks, (id, dim) -> {
             ServerPlayer p = server.getPlayerList().getPlayer(id);
-            return p == null || !p.level().dimension().location().toString().equals(dim) ? null : p.position();
+            return p == null || !p.level().dimension().identifier().toString().equals(dim) ? null : p.position();
         })) {
             CastMember m = data.cast.get(l.speaker());
             if (m != null && m.chatConsent && m.isCast() && m.addCallLine(l.line())) data.setDirty();
@@ -614,7 +614,7 @@ public class Director {
     }
 
     private static void rememberSkin(ServerPlayer player, CastMember member) {
-        for (Property p : player.getGameProfile().getProperties().get("textures")) {
+        for (Property p : player.getGameProfile().properties().get("textures")) {
             member.skinValue = p.value();
             member.skinSignature = p.signature();
             return;
@@ -640,12 +640,12 @@ public class Director {
 
     private static MutableComponent button(String label, String command, String hover, ChatFormatting color) {
         return Component.literal(label).withStyle(style -> style.withColor(color)
-                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hover))));
+                .withClickEvent(new ClickEvent.RunCommand(command))
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal(hover))));
     }
 
     public void setConsent(ServerPlayer player, boolean chat, boolean habits) {
-        CastMember member = data.member(player.getUUID(), player.getGameProfile().getName());
+        CastMember member = data.member(player.getUUID(), player.getGameProfile().name());
         member.consentAsked = true;
         member.chatConsent = chat && habits;
         member.habitsConsent = habits;
@@ -703,7 +703,7 @@ public class Director {
     String away(CastMember member) {
         ServerPlayer p = server.getPlayerList().getPlayer(member.id);
         if (p == null || p.isSpectator()) return null;
-        if (net.minecraft.Util.getMillis() - p.getLastActionTime() > AWAY_IDLE_MILLIS) return "AFK";
+        if (net.minecraft.util.Util.getMillis() - p.getLastActionTime() > AWAY_IDLE_MILLIS) return "AFK";
         double nearest = Double.MAX_VALUE;
         for (ServerPlayer o : server.getPlayerList().getPlayers()) {
             if (o == p || o.isSpectator()) continue;
@@ -764,12 +764,12 @@ public class Director {
         Stage stage = findStage(member, forced ? 8 : 20, forced ? 160 : 80, coveringAway ? member.id : null);
         if (stage == null) return "No spot " + member.name + " often visits is loaded and out of sight right now.";
 
-        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(stage.level);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(stage.level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (body == null) return "Could not create the stand-in.";
         body.setCast(member.id, member.name);
         if (coveringAway) body.hideFrom(member.id);
-        body.moveTo(stage.spawn.getX() + 0.5, stage.spawn.getY(), stage.spawn.getZ() + 0.5, random.nextFloat() * 360F, 0F);
-        body.finalizeSpawn(stage.level, stage.level.getCurrentDifficultyAt(stage.spawn), MobSpawnType.COMMAND, null);
+        body.snapTo(stage.spawn.getX() + 0.5, stage.spawn.getY(), stage.spawn.getZ() + 0.5, random.nextFloat() * 360F, 0F);
+        body.finalizeSpawn(stage.level, stage.level.getCurrentDifficultyAt(stage.spawn), EntitySpawnReason.COMMAND, null);
         topPaletteBlock(member).ifPresent(b -> body.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(b)));
 
         int latency = 20 + random.nextInt(70);
@@ -798,7 +798,7 @@ public class Director {
         List<int[]> options = new ArrayList<>();
         List<ServerLevel> optionLevels = new ArrayList<>();
         for (Map.Entry<String, Map<Long, int[]>> dim : member.cells.entrySet()) {
-            ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(dim.getKey())));
+            ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(dim.getKey())));
             if (level == null || level.players().stream().allMatch(p -> p.getUUID().equals(absent))) continue;
             for (int[] c : dim.getValue().values()) {
                 BlockPos pos = new BlockPos(c[0], c[1], c[2]);
@@ -821,7 +821,7 @@ public class Director {
         int[] chosen = options.get(index);
         ServerLevel level = optionLevels.get(index);
         BlockPos spawn = new BlockPos(chosen[0], chosen[1], chosen[2]);
-        String dimId = level.dimension().location().toString();
+        String dimId = level.dimension().identifier().toString();
 
         List<BlockPos> route = member.cells.get(dimId).values().stream()
                 .filter(c -> new BlockPos(c[0], c[1], c[2]).closerThan(spawn, 40))
@@ -890,10 +890,10 @@ public class Director {
                 if (p.isSpectator()) continue;
                 double d = p.distanceTo(s.body);
                 if (d < 5.0) {
-                    endShow("approached by " + p.getGameProfile().getName());
+                    endShow("approached by " + p.getGameProfile().name());
                     return;
                 }
-                if (d < 64 && p.hasLineOfSight(s.body)) s.witnesses.add(p.getGameProfile().getName());
+                if (d < 64 && p.hasLineOfSight(s.body)) s.witnesses.add(p.getGameProfile().name());
             }
         }
 
@@ -939,7 +939,7 @@ public class Director {
         for (ServerPlayer p : s.level.players()) {
             if (!p.isSpectator() && p.distanceTo(s.body) < 32) {
                 p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 120, 0, false, false));
-                s.witnesses.add(p.getGameProfile().getName());
+                s.witnesses.add(p.getGameProfile().name());
             }
         }
         s.level.playSound(null, s.body.blockPosition(), SoundEvents.BELL_RESONATE, SoundSource.HOSTILE, 2.0F, 0.5F);
@@ -982,7 +982,7 @@ public class Director {
             return;
         }
         if (show != null && show.body == body) {
-            if (!show.revealed) reveal(show, "caught in the spotlight by " + accuser.getGameProfile().getName());
+            if (!show.revealed) reveal(show, "caught in the spotlight by " + accuser.getGameProfile().name());
             return;
         }
         if (lure != null && lure.owns(body)) {
@@ -1014,7 +1014,7 @@ public class Director {
         accuser.sendSystemMessage(Component.literal("Somewhere, someone is clapping.")
                 .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
         for (int i = 0; i < 6; i++) {
-            schedule(i * 4 + random.nextInt(3), () -> accuser.playNotifySound(SoundEvents.NOTE_BLOCK_HAT.value(),
+            schedule(i * 4 + random.nextInt(3), () -> dev.understudy.Mc.notify(accuser, SoundEvents.NOTE_BLOCK_HAT.value(),
                     SoundSource.HOSTILE, 0.6F, 1.6F + random.nextFloat() * 0.3F));
         }
         // Standing ovation: it comes back sooner.
@@ -1022,7 +1022,7 @@ public class Director {
         tension.applause();
         CastMember accusedMember = data.cast.get(accused.getUUID());
         if (accusedMember != null && accusedMember.isCast()) {
-            String accuserName = accuser.getGameProfile().getName();
+            String accuserName = accuser.getGameProfile().name();
             data.addPlaybill(new PlaybillEntry(System.currentTimeMillis(), accusedMember.name, List.of(accuserName), List.of(), 0,
                     accuserName + " put the real " + accusedMember.name + " in the spotlight. Standing ovation."));
         }
@@ -1069,7 +1069,7 @@ public class Director {
         if (lure != null) return "A lure is already running.";
         if (!forced && busy()) return "Something else is running.";
         if (member == null) {
-            String dim = target.level().dimension().location().toString();
+            String dim = target.level().dimension().identifier().toString();
             List<CastMember> options = data.cast.values().stream()
                     .filter(CastMember::isCast)
                     .filter(m -> !m.id.equals(target.getUUID()))
@@ -1184,7 +1184,7 @@ public class Director {
     static Block topSafeBlock(CastMember member, ServerLevel level) {
         return member.palette.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                .map(e -> BuiltInRegistries.BLOCK.get(ResourceLocation.parse(e.getKey())))
+                .map(e -> BuiltInRegistries.BLOCK.getValue(Identifier.parse(e.getKey())))
                 .filter(b -> isSafeEvidence(level, b))
                 .findFirst()
                 .orElse(null);
@@ -1205,7 +1205,7 @@ public class Director {
         if (s.buildSite == null || data.intensity == Intensity.SUBTLE) return;
         List<Block> blocks = s.member.palette.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
-                .map(e -> BuiltInRegistries.BLOCK.get(ResourceLocation.parse(e.getKey())))
+                .map(e -> BuiltInRegistries.BLOCK.getValue(Identifier.parse(e.getKey())))
                 .filter(b -> isSafeEvidence(s.level, b))
                 .limit(3)
                 .toList();
@@ -1242,7 +1242,7 @@ public class Director {
     private static java.util.Optional<Block> topPaletteBlock(CastMember member) {
         return member.palette.entrySet().stream()
                 .max(Map.Entry.comparingByValue())
-                .map(e -> BuiltInRegistries.BLOCK.get(ResourceLocation.parse(e.getKey())))
+                .map(e -> BuiltInRegistries.BLOCK.getValue(Identifier.parse(e.getKey())))
                 .filter(b -> b != Blocks.AIR);
     }
 

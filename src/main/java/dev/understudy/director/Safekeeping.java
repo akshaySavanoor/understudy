@@ -8,7 +8,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -34,9 +34,9 @@ public final class Safekeeping {
     public static Custody.Record before(Director d, UUID owner, String kind, ServerLevel level, long dest, long source,
                                         List<ItemStack> items) {
         List<Tag> saved = new ArrayList<>();
-        for (ItemStack s : items) if (!s.isEmpty()) saved.add(s.save(level.registryAccess()));
+        for (ItemStack s : items) if (!s.isEmpty()) saved.add(dev.understudy.Mc.save(s, level.registryAccess()));
         if (saved.isEmpty()) return null;
-        Custody.Record r = d.data().custody.open(owner, kind, level.dimension().location().toString(), dest, source,
+        Custody.Record r = d.data().custody.open(owner, kind, level.dimension().identifier().toString(), dest, source,
                 saved, d.server().overworld().getGameTime());
         d.data().writeNow(d.server());
         return r;
@@ -55,13 +55,13 @@ public final class Safekeeping {
         Custody custody = d.data().custody;
         List<Custody.Record> records = custody.restoredFor(p.getUUID());
         if (records.isEmpty()) return;
-        var registries = p.serverLevel().registryAccess();
+        var registries = p.level().registryAccess();
 
         // Everything that could still hold their items, as copies we can use up while matching.
         Set<GlobalPos> places = new LinkedHashSet<>();
         for (Custody.Record r : records) {
             ResourceKey<net.minecraft.world.level.Level> dim =
-                    ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(r.dim));
+                    ResourceKey.create(Registries.DIMENSION, Identifier.parse(r.dim));
             if (r.dest != Custody.NO_POS) places.add(GlobalPos.of(dim, BlockPos.of(r.dest)));
             if (r.source != Custody.NO_POS) places.add(GlobalPos.of(dim, BlockPos.of(r.source)));
         }
@@ -81,7 +81,7 @@ public final class Safekeeping {
 
         List<ItemStack> wanted = new ArrayList<>();
         for (Custody.Record r : records) {
-            for (Tag t : r.items) ItemStack.parse(registries, t).ifPresent(wanted::add);
+            for (Tag t : r.items) dev.understudy.Mc.parse(registries, t).ifPresent(wanted::add);
         }
         List<ItemStack> missing = Custody.missing(wanted, item -> take(pool, item));
         for (ItemStack s : missing) {
@@ -93,7 +93,7 @@ public final class Safekeeping {
             p.sendSystemMessage(Component.literal("The theatre gave back " + missing.size()
                     + " thing(s) it was holding for you when the server went down."));
             UnderstudyMod.LOG.info("Understudy: returned {} item stack(s) to {} after an unfinished move",
-                    missing.size(), p.getGameProfile().getName());
+                    missing.size(), p.getGameProfile().name());
         }
     }
 

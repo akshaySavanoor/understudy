@@ -17,6 +17,6 @@ final class FakeChat {
         Component line = Component.translatable("chat.type.text",
                 FakePresence.playerName(payload.senderId(), payload.senderName()),
                 Component.literal(payload.text()));
-        mc.gui.getChat().addMessage(line, null, null);
+        mc.gui.getChat().addPlayerMessage(line, null, null);
     }
 }

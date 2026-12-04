@@ -54,7 +54,7 @@ final class Ambience {
     @Nullable
     String echo(ServerPlayer target, boolean forced) {
         if (echo != null) return "An echo is already playing.";
-        if (!forced && !Stagecraft.underground(target)) return target.getGameProfile().getName() + " isn't underground.";
+        if (!forced && !Stagecraft.underground(target)) return target.getGameProfile().name() + " isn't underground.";
         Stagecraft.stopMusic(target);
         echo = new Echo(target, director.ticks() + ECHO_TICKS);
         echo.lastMove = director.ticks();
@@ -84,7 +84,7 @@ final class Ambience {
             // One more step after they stop, just behind them.
             Vec3 behind = here.subtract(target.getViewVector(1.0F).multiply(1.5, 0, 1.5));
             director.schedule(12, () -> step(e, behind, 0.45F));
-            String name = target.getGameProfile().getName();
+            String name = target.getGameProfile().name();
             if (e.steps > 0) director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), "nobody", List.of(name), List.of(), 0,
                     "only " + name + " (echo): their footsteps followed them " + e.steps + " times"));
             echo = null;

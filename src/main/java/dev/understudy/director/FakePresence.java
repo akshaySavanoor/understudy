@@ -27,8 +27,8 @@ public final class FakePresence {
     /** Matches the click, hover and insertion styling vanilla gives a real player's name. */
     public static MutableComponent playerName(UUID id, String name) {
         return Component.literal(name).withStyle(style -> style
-                .withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/tell " + name + " "))
-                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_ENTITY,
+                .withClickEvent(new ClickEvent.SuggestCommand("/tell " + name + " "))
+                .withHoverEvent(new HoverEvent.ShowEntity(
                         new HoverEvent.EntityTooltipInfo(EntityType.PLAYER, id, Component.literal(name))))
                 .withInsertion(name));
     }
@@ -49,17 +49,17 @@ public final class FakePresence {
 
     /** @param listed false adds the player's profile (so their skin resolves) without showing a tab-list row */
     public static ClientboundPlayerInfoUpdatePacket addRow(CastMember member, int latency, boolean listed) {
-        GameProfile profile = new GameProfile(member.id, member.name);
-        if (member.skinValue != null) {
-            profile.getProperties().put("textures", new Property("textures", member.skinValue, member.skinSignature));
-        }
+        GameProfile profile = member.skinValue == null ? new GameProfile(member.id, member.name)
+                : new GameProfile(member.id, member.name, new com.mojang.authlib.properties.PropertyMap(
+                        com.google.common.collect.ImmutableMultimap.of("textures",
+                                new Property("textures", member.skinValue, member.skinSignature))));
         ClientboundPlayerInfoUpdatePacket packet = new ClientboundPlayerInfoUpdatePacket(EnumSet.of(
                 ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
                 ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LISTED,
                 ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY,
                 ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE), List.of());
         ((PlayerInfoUpdatePacketAccessor) packet).understudy$setEntries(List.of(
-                new ClientboundPlayerInfoUpdatePacket.Entry(member.id, profile, listed, latency, GameType.SURVIVAL, null, null)));
+                new ClientboundPlayerInfoUpdatePacket.Entry(member.id, profile, listed, latency, GameType.SURVIVAL, null, true, 0, null)));
         return packet;
     }
 
@@ -80,7 +80,7 @@ public final class FakePresence {
         ClientboundPlayerInfoUpdatePacket packet = new ClientboundPlayerInfoUpdatePacket(
                 EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY), List.of());
         ((PlayerInfoUpdatePacketAccessor) packet).understudy$setEntries(List.of(
-                new ClientboundPlayerInfoUpdatePacket.Entry(member.id, null, true, latency, GameType.SURVIVAL, null, null)));
+                new ClientboundPlayerInfoUpdatePacket.Entry(member.id, null, true, latency, GameType.SURVIVAL, null, true, 0, null)));
         return packet;
     }
 

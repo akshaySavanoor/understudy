@@ -69,7 +69,7 @@ final class Consequences {
         return d.danger() != Danger.OFF && member != null && member.playTicks >= d.data().intensity.minPlayTicks;
     }
     private boolean apply(ServerPlayer p, Ledger l, int stage, Trigger trigger, BlockPos at, ItemStack item) {
-        ServerLevel level = p.serverLevel();
+        ServerLevel level = p.level();
         boolean safe = !LostProperty.protectedAt(d, level, at);
         boolean hurt = canHurt(p);
         boolean lethal = hurt && d.data().season.lethalTraps(d.danger());
@@ -103,13 +103,13 @@ final class Consequences {
                 return false;
             if (!level.setBlockAndUpdate(at, Blocks.LAVA.defaultBlockState()))
                 return false;
-            d.data().dues.place(level.dimension().location().toString(), at.asLong(), "lava");
+            d.data().dues.place(level.dimension().identifier().toString(), at.asLong(), "lava");
             d.data().setDirty();
             return tell(p, "The water hissed. Your bucket poured lava into the hollow.");
         }
         if (trigger == Trigger.PLACE && stage >= 2 && safe && lethal && level.getBlockState(at).is(Blocks.DIRT)) {
             level.setBlockAndUpdate(at, Blocks.MAGMA_BLOCK.defaultBlockState());
-            d.data().dues.place(level.dimension().location().toString(), at.asLong(), "magma");
+            d.data().dues.place(level.dimension().identifier().toString(), at.asLong(), "magma");
             d.data().setDirty();
             return tell(p, "The dirt you placed cracked into hot magma.");
         }
@@ -145,15 +145,15 @@ final class Consequences {
             else if (level.dimension() != Level.END && random.nextBoolean()) {
                 var biome = level.getBiome(at);
                 type = biome.is(net.minecraft.world.level.biome.Biomes.DESERT) ? EntityType.HUSK
-                    : biome.value().coldEnoughToSnow(at)                       ? EntityType.STRAY
+                    : biome.value().coldEnoughToSnow(at, level.getSeaLevel())                       ? EntityType.STRAY
                                                                                : EntityType.ZOMBIE;
             }
-            var mob = type.create(level);
+            var mob = type.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
             if (mob != null) {
                 BlockPos spot = at.offset(8, 0, 6);
                 if (!LostProperty.protectedAt(d, level, spot) && level.getBlockState(spot).isAir()
                     && !level.getBlockState(spot.below()).isAir()) {
-                    mob.moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, 0, 0);
+                    mob.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, 0, 0);
                     if (!level.noCollision(mob))
                         return false;
                     // Staged mobs cannot loot, break blocks, or leave the encounter to harm another player.
@@ -188,7 +188,7 @@ final class Consequences {
         for (var it = placed.iterator(); it.hasNext(); ) {
             String[] e = it.next().split("\\|");
             ServerLevel level = e.length == 3 ? d.server().getLevel(net.minecraft.resources.ResourceKey.create(
-                net.minecraft.core.registries.Registries.DIMENSION, net.minecraft.resources.ResourceLocation.parse(e[0])))
+                net.minecraft.core.registries.Registries.DIMENSION, net.minecraft.resources.Identifier.parse(e[0])))
                 : null;
             if (level == null) {
                 it.remove();
@@ -199,7 +199,7 @@ final class Consequences {
                 continue;
             var state = level.getBlockState(at);
             if (e[2].equals("lava") && state.is(Blocks.LAVA) && state.getFluidState().isSource()) {
-                level.setBlockAndUpdate(at, level.dimensionType().ultraWarm() ? Blocks.AIR.defaultBlockState()
+                level.setBlockAndUpdate(at, level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.WATER_EVAPORATES, at) ? Blocks.AIR.defaultBlockState()
                                                                                : Blocks.WATER.defaultBlockState());
                 reverted++;
             } else if (e[2].equals("magma") && state.is(Blocks.MAGMA_BLOCK)) {

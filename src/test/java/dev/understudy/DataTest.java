@@ -64,7 +64,7 @@ class DataTest {
         UUID recast = UUID.randomUUID();
         data.recast.put(recast, new UnderstudyData.Recast("survival", "minecraft:overworld", 1.5, 64, -3));
 
-        net.minecraft.nbt.CompoundTag tag = data.save(new net.minecraft.nbt.CompoundTag(), null);
+        net.minecraft.nbt.CompoundTag tag = data.save(new net.minecraft.nbt.CompoundTag());
         UnderstudyData copy = loadData(tag);
         assertEquals(dev.understudy.data.Danger.HURTS, copy.danger);
         assertEquals(1, copy.season.unmaskingsLost);
@@ -105,10 +105,9 @@ class DataTest {
     /** UnderstudyData.load is private (it's the SavedData factory); reach it the way the game does. */
     private static UnderstudyData loadData(net.minecraft.nbt.CompoundTag tag) {
         try {
-            var m = UnderstudyData.class.getDeclaredMethod("load", net.minecraft.nbt.CompoundTag.class,
-                    net.minecraft.core.HolderLookup.Provider.class);
+            var m = UnderstudyData.class.getDeclaredMethod("load", net.minecraft.nbt.CompoundTag.class);
             m.setAccessible(true);
-            return (UnderstudyData) m.invoke(null, tag, null);
+            return (UnderstudyData) m.invoke(null, tag);
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(e);
         }

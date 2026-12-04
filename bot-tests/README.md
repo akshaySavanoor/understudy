@@ -12,7 +12,7 @@ What it can't judge: how things look and feel on screen, and Simple Voice Chat a
 ```
 cd bot-tests
 npm install
-# server/ needs a Fabric 1.21.1 server: fabric-server-launch.jar, .fabric/, libraries/, versions/, config/,
+# server/ needs a Fabric 26.1.2 server (Java 25): fabric-server-launch.jar, .fabric/, libraries/, versions/, config/,
 # and mods/ with fabric-api and (optionally) voicechat. The understudy jar is copied in on every run.
 ```
 

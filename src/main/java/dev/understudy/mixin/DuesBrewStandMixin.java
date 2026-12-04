@@ -25,7 +25,7 @@ abstract class DuesBrewStandMixin {
         List<String> potions = new ArrayList<>();
         for (int i = 0; i < 3 && i < items.size(); i++) {
             items.get(i).getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY).potion()
-                    .flatMap(h -> h.unwrapKey()).ifPresent(k -> potions.add(k.location().toString()));
+                    .flatMap(h -> h.unwrapKey()).ifPresent(k -> potions.add(k.identifier().toString()));
         }
         List<UUID> brewers = new ArrayList<>();
         for (var p : server.players()) {

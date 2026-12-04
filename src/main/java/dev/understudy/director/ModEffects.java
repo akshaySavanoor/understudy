@@ -22,7 +22,7 @@ public final class ModEffects {
 
     public static void give(ServerPlayer p, MobEffectInstance effect) {
         p.addEffect(effect);
-        long ends = p.serverLevel().getGameTime() + effect.getDuration();
+        long ends = p.level().getGameTime() + effect.getDuration();
         given.computeIfAbsent(p.getUUID(), k -> new HashMap<>()).merge(effect.getEffect(), ends, Math::max);
     }
 
@@ -32,7 +32,7 @@ public final class ModEffects {
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             Map<Holder<MobEffect>, Long> mine = given.get(p.getUUID());
             if (mine == null) continue;
-            long now = p.serverLevel().getGameTime();
+            long now = p.level().getGameTime();
             for (Map.Entry<Holder<MobEffect>, Long> e : mine.entrySet()) {
                 MobEffectInstance running = p.getEffect(e.getKey());
                 if (running != null && ownedByMod(running.getDuration(), e.getValue() - now)) {

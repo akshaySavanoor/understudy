@@ -1,11 +1,15 @@
 package dev.understudy.data;
 
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
+import com.mojang.serialization.Codec;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.world.level.storage.LevelResource;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,12 +21,18 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
-/** Per-world state, saved as data/understudy.dat inside the world folder. */
+/**
+ * Per-world state, saved as data/understudy/understudy.dat inside the world folder. Worlds from the 1.21.1 builds kept
+ * it in data/understudy.dat; that file is read once if the new one doesn't exist yet, and left in place.
+ */
 public class UnderstudyData extends SavedData {
     private static final int MAX_PLAYBILL = 100;
     private static final int MAX_USED_LURES = 500;
-    private static final Factory<UnderstudyData> FACTORY =
-            new Factory<>(UnderstudyData::new, UnderstudyData::load, null);
+    private static final Codec<UnderstudyData> CODEC = CompoundTag.CODEC.xmap(UnderstudyData::load, d -> d.save(new CompoundTag()));
+    // Command storage's data fixer leaves the contents alone, which is what arbitrary mod data needs.
+    private static final SavedDataType<UnderstudyData> TYPE = new SavedDataType<>(
+            Identifier.fromNamespaceAndPath("understudy", "understudy"), UnderstudyData::new, CODEC,
+            DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
 
     public final Map<UUID, CastMember> cast = new HashMap<>();
     /** Where anyone has built (cast or not): traps and world tricks stay away. Never reset. */
@@ -60,7 +70,7 @@ public class UnderstudyData extends SavedData {
     public record Recast(String gameMode, String dimension, double x, double y, double z) {
         CompoundTag save(UUID id) {
             CompoundTag t = new CompoundTag();
-            t.putUUID("id", id);
+            dev.understudy.data.Nbt.putUuid(t, "id", id);
             t.putString("mode", gameMode);
             t.putString("dim", dimension);
             t.putDouble("x", x);
@@ -70,7 +80,7 @@ public class UnderstudyData extends SavedData {
         }
 
         static Recast load(CompoundTag t) {
-            return new Recast(t.getString("mode"), t.getString("dim"), t.getDouble("x"), t.getDouble("y"), t.getDouble("z"));
+            return new Recast(t.getStringOr("mode", ""), t.getStringOr("dim", ""), t.getDoubleOr("x", 0d), t.getDoubleOr("y", 0d), t.getDoubleOr("z", 0d));
         }
     }
 
@@ -89,13 +99,12 @@ public class UnderstudyData extends SavedData {
      * temporary file and swapped in, so a crash mid-write can't corrupt the old file either.
      */
     public void writeNow(MinecraftServer server) {
-        java.nio.file.Path file = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
-                .resolve("data").resolve("understudy.dat");
+        java.nio.file.Path file = newFile(server);
         try {
             java.nio.file.Files.createDirectories(file.getParent());
             java.nio.file.Path tmp = file.resolveSibling("understudy.dat.tmp");
             CompoundTag root = new CompoundTag();
-            root.put("data", save(new CompoundTag(), server.registryAccess()));
+            root.put("data", save(new CompoundTag()));
             net.minecraft.nbt.NbtUtils.addCurrentDataVersion(root);
             net.minecraft.nbt.NbtIo.writeCompressed(root, tmp);
             try {
@@ -111,7 +120,32 @@ public class UnderstudyData extends SavedData {
     }
 
     public static UnderstudyData get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, "understudy");
+        var storage = server.getDataStorage();
+        UnderstudyData data = storage.get(TYPE);
+        if (data != null) return data;
+        data = readLegacy(server);
+        if (data == null) return storage.computeIfAbsent(TYPE);
+        storage.set(TYPE, data);
+        return data;
+    }
+
+    private static java.nio.file.Path newFile(MinecraftServer server) {
+        return TYPE.id().withSuffix(".dat").resolveAgainst(server.getWorldPath(LevelResource.DATA));
+    }
+
+    /** The 1.21.1 file, data/understudy.dat, if this world has one and nothing newer. */
+    private static UnderstudyData readLegacy(MinecraftServer server) {
+        java.nio.file.Path old = server.getWorldPath(LevelResource.DATA).resolve("understudy.dat");
+        if (!java.nio.file.Files.exists(old) || java.nio.file.Files.exists(newFile(server))) return null;
+        try {
+            CompoundTag root = net.minecraft.nbt.NbtIo.readCompressed(old, net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+            UnderstudyData data = load(root.getCompoundOrEmpty("data"));
+            dev.understudy.UnderstudyMod.LOG.info("Understudy: carried this world's data over from {}", old);
+            return data;
+        } catch (java.io.IOException | RuntimeException e) {
+            dev.understudy.UnderstudyMod.LOG.error("Understudy: could not read the old {}", old, e);
+            return null;
+        }
     }
 
     public CastMember member(UUID id, String name) {
@@ -152,8 +186,7 @@ public class UnderstudyData extends SavedData {
         setDirty();
     }
 
-    @Override
-    public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    public CompoundTag save(CompoundTag tag) {
         ListTag castTags = new ListTag();
         for (CastMember m : cast.values()) castTags.add(m.save());
         tag.put("cast", castTags);
@@ -165,7 +198,7 @@ public class UnderstudyData extends SavedData {
         tag.putLong("lastPerformance", lastPerformanceMillis);
         tag.putLong("lastScene", lastSceneMillis);
         ListTag pending = new ListTag();
-        for (UUID id : pendingPlaybill) pending.add(net.minecraft.nbt.NbtUtils.createUUID(id));
+        for (UUID id : pendingPlaybill) pending.add(dev.understudy.data.Nbt.uuidTag(id));
         tag.put("pendingPlaybill", pending);
         tag.putString("danger", danger.id());
         tag.put("season", season.save());
@@ -179,46 +212,46 @@ public class UnderstudyData extends SavedData {
         recast.forEach((id, r) -> recastTags.add(r.save(id)));
         tag.put("recast", recastTags);
         tag.putBoolean("fairPlay", fairPlay);
-        if (nextRole != null) tag.putUUID("nextRole", nextRole);
+        if (nextRole != null) dev.understudy.data.Nbt.putUuid(tag, "nextRole", nextRole);
         tag.putLong("lastBedScareNight", lastBedScareNight);
         tag.putLong("lastTitledNight", lastTitledNight);
         return tag;
     }
 
-    private static UnderstudyData load(CompoundTag tag, HolderLookup.Provider registries) {
+    private static UnderstudyData load(CompoundTag tag) {
         UnderstudyData data = new UnderstudyData();
-        for (Tag t : tag.getList("cast", Tag.TAG_COMPOUND)) {
+        for (Tag t : tag.getListOrEmpty("cast")) {
             CastMember m = CastMember.load((CompoundTag) t);
             data.cast.put(m.id, m);
         }
-        for (Tag t : tag.getList("playbill", Tag.TAG_COMPOUND)) data.playbill.add(PlaybillEntry.load((CompoundTag) t));
+        for (Tag t : tag.getListOrEmpty("playbill")) data.playbill.add(PlaybillEntry.load((CompoundTag) t));
         try {
-            data.intensity = Intensity.parse(tag.getString("intensity"));
+            data.intensity = Intensity.parse(tag.getStringOr("intensity", ""));
         } catch (IllegalArgumentException ignored) {
             data.intensity = Intensity.STANDARD;
         }
-        data.enabled = !tag.contains("enabled") || tag.getBoolean("enabled");
-        data.lastPerformanceMillis = tag.getLong("lastPerformance");
-        data.lastSceneMillis = tag.getLong("lastScene");
-        for (Tag t : tag.getList("pendingPlaybill", Tag.TAG_INT_ARRAY)) data.pendingPlaybill.add(net.minecraft.nbt.NbtUtils.loadUUID(t));
+        data.enabled = !tag.contains("enabled") || tag.getBooleanOr("enabled", false);
+        data.lastPerformanceMillis = tag.getLongOr("lastPerformance", 0L);
+        data.lastSceneMillis = tag.getLongOr("lastScene", 0L);
+        for (Tag t : tag.getListOrEmpty("pendingPlaybill")) data.pendingPlaybill.add(dev.understudy.data.Nbt.uuid(t));
         try {
-            data.danger = tag.contains("danger") ? Danger.parse(tag.getString("danger")) : Danger.HURTS;
+            data.danger = tag.contains("danger") ? Danger.parse(tag.getStringOr("danger", "")) : Danger.HURTS;
         } catch (IllegalArgumentException ignored) {
             data.danger = Danger.HURTS;
         }
-        data.season = Season.load(tag.getCompound("season"));
-        data.dues = dev.understudy.dues.DuesData.load(tag.getCompound("dues"));
-        data.bases = Bases.load(tag.getCompound("bases"));
-        data.custody = Custody.load(tag.getList("custody", Tag.TAG_COMPOUND));
-        for (Tag t : tag.getList("usedLures", Tag.TAG_STRING)) data.usedLures.add(t.getAsString());
-        for (Tag t : tag.getList("recast", Tag.TAG_COMPOUND)) {
+        data.season = Season.load(tag.getCompoundOrEmpty("season"));
+        data.dues = dev.understudy.dues.DuesData.load(tag.getCompoundOrEmpty("dues"));
+        data.bases = Bases.load(tag.getCompoundOrEmpty("bases"));
+        data.custody = Custody.load(tag.getListOrEmpty("custody"));
+        for (Tag t : tag.getListOrEmpty("usedLures")) data.usedLures.add(dev.understudy.data.Nbt.string(t));
+        for (Tag t : tag.getListOrEmpty("recast")) {
             CompoundTag ct = (CompoundTag) t;
-            data.recast.put(ct.getUUID("id"), Recast.load(ct));
+            data.recast.put(dev.understudy.data.Nbt.uuid(ct, "id"), Recast.load(ct));
         }
-        data.fairPlay = !tag.contains("fairPlay") || tag.getBoolean("fairPlay");
-        if (tag.hasUUID("nextRole")) data.nextRole = tag.getUUID("nextRole");
-        if (tag.contains("lastBedScareNight")) data.lastBedScareNight = tag.getLong("lastBedScareNight");
-        data.lastTitledNight = tag.contains("lastTitledNight") ? tag.getLong("lastTitledNight") : Long.MIN_VALUE;
+        data.fairPlay = !tag.contains("fairPlay") || tag.getBooleanOr("fairPlay", false);
+        if (dev.understudy.data.Nbt.hasUuid(tag, "nextRole")) data.nextRole = dev.understudy.data.Nbt.uuid(tag, "nextRole");
+        if (tag.contains("lastBedScareNight")) data.lastBedScareNight = tag.getLongOr("lastBedScareNight", 0L);
+        data.lastTitledNight = tag.contains("lastTitledNight") ? tag.getLongOr("lastTitledNight", 0L) : Long.MIN_VALUE;
         return data;
     }
 }

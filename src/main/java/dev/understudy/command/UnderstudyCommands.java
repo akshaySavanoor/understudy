@@ -47,7 +47,7 @@ public final class UnderstudyCommands {
                         .then(literal("none").executes(c -> consent(c, false, false))))
                 .then(literal("forget").then(literal("me").executes(UnderstudyCommands::forget)))
                 .then(literal("status").executes(UnderstudyCommands::status))
-                .then(literal("cue").requires(s -> s.hasPermission(2))
+                .then(literal("cue").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(literal("standin").then(argument("cast", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                         director(c).data().cast.values().stream().filter(CastMember::isCast).map(m -> m.name), b))
@@ -77,13 +77,13 @@ public final class UnderstudyCommands {
                                         .suggests((c, b) -> SharedSuggestionProvider.suggest(Director.scareIds(), b))
                                         .executes(c -> result(c, director(c).cueScare(EntityArgument.getPlayer(c, "target"),
                                                 StringArgumentType.getString(c, "scare")), "Cued, only for "
-                                                + EntityArgument.getPlayer(c, "target").getGameProfile().getName() + ".")))))
+                                                + EntityArgument.getPlayer(c, "target").getGameProfile().name() + ".")))))
                         .then(literal("bed").then(argument("target", EntityArgument.player())
                                 .then(argument("kind", StringArgumentType.word())
                                         .suggests((c, b) -> SharedSuggestionProvider.suggest(Director.bedIds(), b))
                                         .executes(c -> {
                                             String kind = StringArgumentType.getString(c, "kind");
-                                            String name = EntityArgument.getPlayer(c, "target").getGameProfile().getName();
+                                            String name = EntityArgument.getPlayer(c, "target").getGameProfile().name();
                                             return result(c, director(c).cueBed(EntityArgument.getPlayer(c, "target"), kind),
                                                     "The next time " + name + " tries to sleep at night: " + kind + ".");
                                         }))))
@@ -98,8 +98,8 @@ public final class UnderstudyCommands {
                             c.getSource().sendSuccess(() -> Component.literal("Curtain."), false);
                             return 1;
                         })))
-                .then(literal("playbill").requires(s -> s.hasPermission(2)).executes(UnderstudyCommands::playbill))
-                .then(literal("dread").requires(s -> s.hasPermission(2))
+                .then(literal("playbill").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)).executes(UnderstudyCommands::playbill))
+                .then(literal("dread").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .executes(c -> {
                             Director d = director(c);
                             List<String> lines = d.server().getPlayerList().getPlayers().stream().map(d::describeTension).toList();
@@ -111,16 +111,16 @@ public final class UnderstudyCommands {
                             c.getSource().sendSuccess(() -> Component.literal(line), false);
                             return 1;
                         })))
-                .then(literal("intensity").requires(s -> s.hasPermission(2))
+                .then(literal("intensity").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("level", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                         Arrays.stream(Intensity.values()).map(Intensity::id), b))
                                 .executes(UnderstudyCommands::intensity)))
-                .then(literal("danger").requires(s -> s.hasPermission(2))
+                .then(literal("danger").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("level", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(Arrays.stream(Danger.values()).map(Danger::id), b))
                                 .executes(UnderstudyCommands::danger)))
-                .then(literal("fairplay").requires(s -> s.hasPermission(2))
+                .then(literal("fairplay").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("value", BoolArgumentType.bool()).executes(c -> {
                             UnderstudyData data = director(c).data();
                             data.fairPlay = BoolArgumentType.getBool(c, "value");
@@ -130,13 +130,13 @@ public final class UnderstudyCommands {
                                     : "Minimap fair play off (players already online keep it until they rejoin)."), false);
                             return 1;
                         })))
-                .then(literal("reset").requires(s -> s.hasPermission(2)).executes(c -> {
+                .then(literal("reset").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)).executes(c -> {
                     director(c).resetStory();
                     c.getSource().sendSuccess(() -> Component.literal("The story starts again from the beginning (what it learned about the cast is kept)."), false);
                     return 1;
                 }))
-                .then(literal("season").requires(s -> s.hasPermission(2)).executes(UnderstudyCommands::season))
-                .then(literal("enabled").requires(s -> s.hasPermission(2))
+                .then(literal("season").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)).executes(UnderstudyCommands::season))
+                .then(literal("enabled").requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
                         .then(argument("value", BoolArgumentType.bool()).executes(c -> {
                             boolean enabled = BoolArgumentType.getBool(c, "value");
                             director(c).setEnabled(enabled);
@@ -225,7 +225,7 @@ public final class UnderstudyCommands {
             return 0;
         }
         String where = d.splitCast().watchHint();
-        c.getSource().sendSuccess(() -> Component.literal("Scene cued: only " + viewer.getGameProfile().getName()
+        c.getSource().sendSuccess(() -> Component.literal("Scene cued: only " + viewer.getGameProfile().name()
                 + " will see " + member.get().name + (where == null ? "." : ", " + where + " of them.")), false);
         return 1;
     }
@@ -249,7 +249,7 @@ public final class UnderstudyCommands {
             c.getSource().sendFailure(Component.literal("Use collapse, ore, lightsout or sealed."));
             return 0;
         }
-        String name = target.getGameProfile().getName();
+        String name = target.getGameProfile().name();
         return result(c, director(c).cueTrap(target, kind), switch (kind) {
             case COLLAPSE -> "The floor under " + name + " is cracking.";
             case ORE -> "Diamonds only " + name + " can see are in a wall nearby. The floor in front of them is hollow.";
@@ -268,7 +268,7 @@ public final class UnderstudyCommands {
             return 0;
         }
         return result(c, d.startLure(target, member.get(), true), member.get().name + " is calling "
-                + target.getGameProfile().getName() + " over to a place they often go.");
+                + target.getGameProfile().name() + " over to a place they often go.");
     }
 
     private static int danger(CommandContext<CommandSourceStack> c) {

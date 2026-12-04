@@ -31,7 +31,7 @@ final class LostProperty {
     }
 
     static boolean protectedAt(Director d, ServerLevel level, BlockPos at) {
-        BlockPos spawn = level.getSharedSpawnPos();
+        BlockPos spawn = level.getRespawnData().pos();
         return !level.getWorldBorder().isWithinBounds(at)
             || Stagecraft.protectedBuild(d.data(), level, at)
             || level.dimension() == Level.OVERWORLD
@@ -52,9 +52,9 @@ final class LostProperty {
             }
             int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, column.getX(), column.getZ());
             int start = level.dimension() == Level.NETHER ? Math.min(120, from.getY() + 24) : top;
-            int minimumY = level.getMinBuildHeight() + 1;
+            int minimumY = level.getMinY() + 1;
             int deepest = Math.min(5, top - minimumY);
-            int buried = deepest >= 3 ? top - random.nextInt(3, deepest + 1) : level.getMinBuildHeight();
+            int buried = deepest >= 3 ? top - random.nextInt(3, deepest + 1) : level.getMinY();
             for (int y = start; y >= Math.max(minimumY, start - 64); y--) {
                 BlockPos p = new BlockPos(column.getX(), y, column.getZ());
                 if (old != null && old.distSqr(p) < 24 * 24 || protectedAt(d, level, p))
@@ -116,7 +116,7 @@ final class LostProperty {
     boolean take(ServerPlayer p, Ledger l, boolean wantBed, boolean costume) {
         if (!l.chestDim.isEmpty())
             return false;
-        ServerLevel level = p.serverLevel();
+        ServerLevel level = p.level();
         if (level.getGameTime() < l.searchRetryAt) return false;
         List<Integer> slots = new ArrayList<>();
         int best = -1, bestScore = -1;
@@ -128,7 +128,7 @@ final class LostProperty {
                 slots.add(i);
                 break;
             }
-            if (costume && !level.getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY) && i >= 36 && i < 40)
+            if (costume && !level.getGameRules().get(net.minecraft.world.level.gamerules.GameRules.KEEP_INVENTORY) && i >= 36 && i < 40)
                 slots.add(i);
             int score = s.getRarity().ordinal() * 2000 + (s.isEnchanted() ? 1000 : 0) + (s.isDamageableItem() ? 500 : 0)
                 + Math.min(s.getMaxDamage(), 400) + s.getCount();
@@ -139,8 +139,9 @@ final class LostProperty {
         }
         BlockPos bed = null;
         if (wantBed && slots.isEmpty()) {
-            bed = p.getRespawnPosition();
-            if (bed == null || p.getRespawnDimension() != level.dimension() || !level.hasChunkAt(bed)
+            var respawn = p.getRespawnConfig();
+            bed = respawn == null ? null : respawn.respawnData().pos();
+            if (bed == null || respawn.respawnData().dimension() != level.dimension() || !level.hasChunkAt(bed)
                 || protectedAt(d, level, bed) || !level.getBlockState(bed).is(BlockTags.BEDS))
                 return false;
         } else if (slots.isEmpty() && best >= 0)
@@ -172,13 +173,14 @@ final class LostProperty {
                 BedBlock.findStandUpPosition(p.getType(), level, bed, state.getValue(BedBlock.FACING), p.getYRot())
                     .map(BlockPos::containing)
                     .orElse(p.blockPosition());
-            p.setRespawnPosition(level.dimension(), safe, p.getYRot(), true, false);
+            p.setRespawnPosition(new ServerPlayer.RespawnConfig(
+                net.minecraft.world.level.storage.LevelData.RespawnData.of(level.dimension(), safe, p.getYRot(), 0F), true), false);
             level.removeBlock(bed, false);
         }
         chest.setChanged();
         p.getInventory().setChanged();
         l.origin = from.asLong();
-        l.chestDim = level.dimension().location().toString();
+        l.chestDim = level.dimension().identifier().toString();
         l.chest = place.pos.asLong();
         l.clue = place.description;
         l.moved = d.data().dues.dawn;
@@ -199,7 +201,7 @@ final class LostProperty {
     }
 
     private ServerLevel world(Ledger l) {
-        return d.server().getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(l.chestDim)));
+        return d.server().getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(l.chestDim)));
     }
     private static String contents(ServerLevel level, ChestBlockEntity chest) {
         try {
@@ -210,7 +212,7 @@ final class LostProperty {
                     continue;
                 hash.update((byte) slot);
                 hash.update(
-                    stack.save(level.registryAccess()).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    dev.understudy.Mc.save(stack, level.registryAccess()).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             }
             return HexFormat.of().formatHex(hash.digest());
         } catch (java.security.NoSuchAlgorithmException impossible) {
@@ -307,7 +309,7 @@ final class LostProperty {
         l.chestDim = "";
         l.bed = false;
         l.costume = false;
-        p.serverLevel().updateSleepingPlayerList();
+        p.level().updateSleepingPlayerList();
         d.data().setDirty();
     }
     void dismiss(UUID id) {
@@ -324,17 +326,17 @@ final class LostProperty {
         var chest = marked(level, BlockPos.of(l.chest), p.getUUID());
         if (chest == null || chest.isEmpty())
             return false;
-        var actor = UnderstudyMod.UNDERSTUDY.create(level);
+        var actor = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (actor == null)
             return false;
         var member = d.data().cast.get(p.getUUID());
         if (member != null && member.isCast())
-            actor.setCast(p.getUUID(), p.getGameProfile().getName());
+            actor.setCast(p.getUUID(), p.getGameProfile().name());
         else
             actor.revealTrueForm();
         BlockPos start =
             level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.blockPosition().offset(8, 0, 8));
-        actor.moveTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5, 0, 0);
+        actor.snapTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5, 0, 0);
         for (int i = 0; i < chest.getContainerSize(); i++) {
             ItemStack item = chest.getItem(i);
             if (!item.isEmpty()) {
@@ -353,14 +355,14 @@ final class LostProperty {
         var actor = actors.get(p.getUUID());
         if (actor == null)
             return;
-        if (!actor.isAlive() || !p.level().isNight() || d.unmaskingActive()) {
+        if (!actor.isAlive() || !p.level().isDarkOutside() || d.unmaskingActive()) {
             dismiss(p.getUUID());
             return;
         }
         if (!actor.getNavigation().isDone())
             return;
         var member = d.data().cast.get(p.getUUID());
-        var cells = member == null ? null : member.cells.get(p.level().dimension().location().toString());
+        var cells = member == null ? null : member.cells.get(p.level().dimension().identifier().toString());
         if (cells == null || cells.isEmpty()) {
             actor.getNavigation().moveTo(p, 0.75);
             return;

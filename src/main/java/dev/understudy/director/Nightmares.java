@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
@@ -207,7 +207,7 @@ final class Nightmares {
         boolean byYou = director.data().season.unmaskingsLost > 0 ? random.nextFloat() < 0.5F : random.nextFloat() < 0.2F;
         if (byYou) {
             msg = Component.translatable("death.attack.player", name,
-                    FakePresence.playerName(p.getUUID(), p.getGameProfile().getName()));
+                    FakePresence.playerName(p.getUUID(), p.getGameProfile().name()));
         } else {
             msg = Component.translatable(DEATHS[random.nextInt(DEATHS.length)], name);
         }
@@ -235,7 +235,7 @@ final class Nightmares {
                 filled++;
             }
         }
-        Map<Long, int[]> cells = me.cells.get(p.level().dimension().location().toString());
+        Map<Long, int[]> cells = me.cells.get(p.level().dimension().identifier().toString());
         if (cells != null && cells.size() >= 3) {
             StringBuilder b = new StringBuilder("Your marks:\n");
             cells.values().stream().sorted(Comparator.comparingInt((int[] c) -> c[3]).reversed()).limit(3)
@@ -248,7 +248,7 @@ final class Nightmares {
             MutableComponent b = Component.literal("Your props:\n");
             me.palette.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(3)
                     .forEach(e -> b.append("\n").append(Component.translatable(
-                            BuiltInRegistries.BLOCK.get(ResourceLocation.parse(e.getKey())).getDescriptionId())));
+                            BuiltInRegistries.BLOCK.getValue(Identifier.parse(e.getKey())).getDescriptionId())));
             pages.add(page(b));
             filled++;
         }
@@ -270,7 +270,7 @@ final class Nightmares {
     }
 
     private void note(ServerPlayer p, @Nullable String castName, String what) {
-        String name = p.getGameProfile().getName();
+        String name = p.getGameProfile().name();
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), castName == null ? "nobody" : castName,
                 List.of(name), List.of(), 0, "only " + name + ": " + what));
     }

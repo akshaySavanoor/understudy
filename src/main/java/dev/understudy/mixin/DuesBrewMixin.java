@@ -30,6 +30,6 @@ abstract class DuesBrewMixin extends Slot {
         stack.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY).potion()
                 .flatMap(h -> h.unwrapKey())
                 .ifPresent(k -> UnderstudyMod.director().dues().potionTaken(p, stand.getBlockPos(),
-                        k.location().toString()));
+                        k.identifier().toString()));
     }
 }

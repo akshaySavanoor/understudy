@@ -26,12 +26,12 @@ const BASE = { bedFoot: new Vec3(5, -60, 25), bedHead: new Vec3(5, -60, 26), doo
     chest: new Vec3(3, -60, 24), stealChest: new Vec3(5, -60, 40), build: new Vec3(-4, -60, 18) };
 
 async function buildWorld(s) {
-    await s.cmd('gamerule commandModificationBlockLimit 1000000');
-    await s.cmd('gamerule doDaylightCycle false');
-    await s.cmd('gamerule doWeatherCycle false');
-    await s.cmd('gamerule doMobSpawning false');
-    await s.cmd('gamerule doInsomnia false');
-    await s.cmd('gamerule keepInventory true');
+    await s.cmd('gamerule max_block_modifications 1000000');
+    await s.cmd('gamerule advance_time false');
+    await s.cmd('gamerule advance_weather false');
+    await s.cmd('gamerule spawn_mobs false');
+    await s.cmd('gamerule spawn_phantoms false');
+    await s.cmd('gamerule keep_inventory true');
     await s.cmd('time set 1000');
     await s.cmd('forceload add 368 -32 432 32', 1500);
     await s.cmd('forceload add -16 0 16 48', 1500);
@@ -752,7 +752,7 @@ test('v08:unmasking (heartbeat, flickering lights, expose it, bring it down, lig
 test('v08:blackout (no death; wake elsewhere; your things are in one of the chests)', async () => {
     await cue('cue end', 500);
     await S.cmd('effect clear Alex');
-    await S.cmd('gamerule keepInventory false');
+    await S.cmd('gamerule keep_inventory false');
     await S.cmd('effect give Sam minecraft:resistance 600 4');
     await S.cmd('clear Alex');
     await S.cmd('give Alex minecraft:diamond_sword[minecraft:damage=17]');
@@ -785,11 +785,12 @@ test('v08:blackout (no death; wake elsewhere; your things are in one of the ches
     }
     check(sticksInChests>0 && itemCount(A,'stick')>0 && sticksInChests+itemCount(A,'stick')===2176,
         'full chest lost sticks: '+sticksInChests+' stored, '+itemCount(A,'stick')+' in inventory');
-    const inventory = await S.cmd('data get entity Alex Inventory');
+    // 26.x saves worn armour under "equipment", not "Inventory".
+    const inventory = await S.cmd('data get entity Alex Inventory') + await S.cmd('data get entity Alex equipment');
     check(/iron_helmet/.test(inventory),'overflow armor was lost');
     const told = A.chatSince(t).some(c => /one of the chests nearby/.test(c));
     await cue('cue end', 800);
-    await S.cmd('gamerule keepInventory true');
+    await S.cmd('gamerule keep_inventory true');
     for (const c of chests) await S.cmd(`setblock ${c.x} ${c.y} ${c.z} minecraft:air`, 100);
     check(withItems.length === 1, `items found in ${withItems.length} chests (of ${chests.length})`);
     check(told, 'Alex was never told where the items went');
@@ -839,7 +840,7 @@ test('qa:solo-unmasking-ends (alone: one blackout and it walks away, no loop)', 
 test('qa:unmasking-off (dark pressure and a blackout without mod damage)', async () => {
     await cue('cue end');
     await cue('danger off');
-    await S.cmd('gamerule naturalRegeneration false');
+    await S.cmd('gamerule natural_health_regeneration false');
     await S.cmd('effect clear Alex');
     await S.cmd('effect clear Sam');
     await S.cmd('effect give Alex instant_health 1 4');
@@ -864,7 +865,7 @@ test('qa:unmasking-off (dark pressure and a blackout without mod damage)', async
         check(A.chatSince(t).some(line => /things are in one of the chests/.test(line)), 'blackout did not announce lost inventory');
     } finally {
         await cue('cue end');
-        await S.cmd('gamerule naturalRegeneration true');
+        await S.cmd('gamerule natural_health_regeneration true');
         await cue('danger lethal');
     }
     return 'Health and food stayed constant during the active encounter and at timeout. The blackout still made chests.';
@@ -874,7 +875,7 @@ test('qa:unmasking-off (dark pressure and a blackout without mod damage)', async
 // The production commands, inventory, book packets, counter, and sleep logic are all exercised live.
 const nbt = require('prismarine-nbt');
 const zlib = require('zlib');
-const savedData = path.join(__dirname, 'server/world/data/understudy.dat');
+const savedData = path.join(__dirname, 'server/world/data/understudy/understudy.dat');
 function alexUuid() {
     // Minecraft's offline-player UUID is UUID.nameUUIDFromBytes("OfflinePlayer:" + name).
     const bytes = require('crypto').createHash('md5').update('OfflinePlayer:Alex').digest();
@@ -884,7 +885,7 @@ function alexUuid() {
     return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
 async function duesFixture(ledger, extra = {}) {
-    await S.cmd('gamerule doDaylightCycle false');
+    await S.cmd('gamerule advance_time false');
     await S.cmd('time set 1000');
     const id = alexUuid();
     A.quit(); B.quit();
@@ -908,7 +909,7 @@ async function duesFixture(ledger, extra = {}) {
     A = new Bot('Alex'); B = new Bot('Sam');
     await A.join(); await B.join();
     await S.cmd('time set 1000');
-    await S.cmd('gamerule doDaylightCycle false');
+    await S.cmd('gamerule advance_time false');
     if (!extra.danger) await S.cmd('understudy danger off');
     await S.cmd('clear Alex');
 }
@@ -1002,9 +1003,9 @@ test('v08:dues-night (Sam alone skips at 100% after Alex loses a bed and Dues is
     }
     check(!itemCount(A,'red_bed') && (await savedLedger()).bed, 'bed was not put in lost property');
     await cue('dues off');
-    await S.cmd('gamerule playersSleepingPercentage 100');
+    await S.cmd('gamerule players_sleeping_percentage 100');
     await S.cmd('time set 13500');
-    await S.cmd('gamerule doDaylightCycle true');
+    await S.cmd('gamerule advance_time true');
     await sleep(5700);
     check(B.bot.time.timeOfDay>12000, 'skipped with no actual sleeper');
     for (let attempt=0;attempt<3 && B.bot.time.timeOfDay>12000;attempt++) {
@@ -1070,7 +1071,7 @@ async function shiftTakeFromStand(bot, pos, slots) {
     await sleep(300);
     for (const slot of slots) {
         bot.bot._client.write('window_click', { windowId, stateId: 0, slot, mouseButton: 0, mode: 1, changedSlots: [],
-            cursorItem: { itemCount: 0 } });
+            cursorItem: undefined });   // 26.1: an empty cursor is an absent (optional) hashed slot
         await sleep(250);
     }
     bot.bot._client.write('close_window', { windowId });
@@ -1173,20 +1174,20 @@ test('qa:sleep-percentages (four players use vanilla 0, 50 and 100 percent thres
             await bot.bot.sleep(bot.bot.blockAt(new Vec3(8+i*3,-60,26)));
         }
         for (const [percentage,n] of [[0,1],[50,2],[100,4]]) {
-            await S.cmd(`gamerule playersSleepingPercentage ${percentage}`);
+            await S.cmd(`gamerule players_sleeping_percentage ${percentage}`);
             await S.cmd('time set 14000');
-            await S.cmd('gamerule doDaylightCycle true');
+            await S.cmd('gamerule advance_time true');
             for (let i=0;i<n-1;i++) await bed(group[i],i);
             await sleep(5600);
             check(A.bot.time.timeOfDay>12000,`${percentage}% skipped with only ${n-1} sleepers`);
             await bed(group[n-1],n-1);
             check(await A.waitUntil(() => A.bot.time.timeOfDay<12000,9000),`${percentage}% failed to skip with ${n} sleepers`);
-            await S.cmd('gamerule doDaylightCycle false');
+            await S.cmd('gamerule advance_time false');
         }
     } finally {
         for (const bot of extra) bot.quit();
-        await S.cmd('gamerule doDaylightCycle false');
-        await S.cmd('gamerule playersSleepingPercentage 100');
+        await S.cmd('gamerule advance_time false');
+        await S.cmd('gamerule players_sleeping_percentage 100');
         await cue('enabled true');
     }
     return 'With four players, one, two and four sleepers were required at 0%, 50% and 100%.';

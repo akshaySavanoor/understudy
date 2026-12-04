@@ -10,9 +10,10 @@ const { Vec3 } = require('vec3');
 
 const ROOT = __dirname;
 const SERVER = path.join(ROOT, 'server');
-const JAVA = path.join(ROOT, '..', '..', '.tools', 'jdk-21.0.13.1+2', 'Contents', 'Home', 'bin', 'java');
+const JAVA = path.join(ROOT, '..', '..', '.tools', 'jdk-25.0.5.1+2', 'Contents', 'Home', 'bin', 'java');
 const PORT = Number(process.env.UNDERSTUDY_BOT_PORT || 25599);
-const VERSION = '1.21.1';
+// 26.1.2 speaks the same protocol as 26.1 (775), which is the newest the bot library knows.
+const VERSION = '26.1';
 const mcData = require('minecraft-data')(VERSION);
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -53,7 +54,7 @@ class Server {
 
     async start(freshWorld = true) {
         if (freshWorld) this.prepare();
-        this.proc = spawn(JAVA, ['-Xmx2G', '-jar', 'fabric-server-launch.jar', 'nogui'], { cwd: SERVER });
+        this.proc = spawn(JAVA, ['-Xmx2G', '-Dunderstudy.vanillaBots=true', '-jar', 'fabric-server-launch.jar', 'nogui'], { cwd: SERVER });
         let buf = '';
         const onData = d => {
             buf += d.toString();

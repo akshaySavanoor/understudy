@@ -36,7 +36,7 @@ final class Mischief {
      */
     @Nullable
     static String frameChests(UnderstudyData data, ServerLevel level, CastMember framed, RandomSource random) {
-        String dim = level.dimension().location().toString();
+        String dim = level.dimension().identifier().toString();
         Container into = null;
         BlockPos intoPos = null;
         for (CastMember.BuildSite site : framed.buildSites) {
@@ -128,7 +128,7 @@ final class Mischief {
 
     /** At night, leaves up to two wooden doors open around the member's build site. */
     static int openDoors(ServerLevel level, BlockPos site) {
-        if (!level.isNight()) return 0;
+        if (!level.isDarkOutside()) return 0;
         int opened = 0;
         for (BlockPos p : BlockPos.betweenClosed(site.offset(-10, -3, -10), site.offset(10, 4, 10))) {
             if (opened >= 2) break;

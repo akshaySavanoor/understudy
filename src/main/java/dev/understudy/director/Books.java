@@ -16,11 +16,11 @@ public final class Books {
      * for one packet, the book screen opens from it, and the slot is set straight back to what it really holds.
      */
     public static void open(ServerPlayer player, ItemStack book) {
-        int slot = InventoryMenu.USE_ROW_SLOT_START + player.getInventory().selected;
+        int slot = InventoryMenu.USE_ROW_SLOT_START + player.getInventory().getSelectedSlot();
         player.connection.send(new ClientboundContainerSetSlotPacket(0, player.inventoryMenu.incrementStateId(), slot, book));
         player.connection.send(new ClientboundOpenBookPacket(InteractionHand.MAIN_HAND));
         player.connection.send(new ClientboundContainerSetSlotPacket(0, player.inventoryMenu.incrementStateId(), slot,
-                player.getInventory().getSelected().copy()));
+                player.getInventory().getSelectedItem().copy()));
     }
 
     /** Into the inventory if there's room (so they can keep it, show it, hide it), otherwise it opens on screen. */

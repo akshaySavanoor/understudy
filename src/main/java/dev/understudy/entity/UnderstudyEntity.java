@@ -27,8 +27,9 @@ import java.util.UUID;
  * (looked up client-side from the tab list by {@link #getCastId()}).
  */
 public class UnderstudyEntity extends PathfinderMob {
-    private static final EntityDataAccessor<Optional<UUID>> CAST_ID =
-            SynchedEntityData.defineId(UnderstudyEntity.class, EntityDataSerializers.OPTIONAL_UUID);
+    // 26.x has no plain UUID serializer; an entity reference carries just the UUID, which is all this needs.
+    private static final EntityDataAccessor<Optional<net.minecraft.world.entity.EntityReference<net.minecraft.world.entity.LivingEntity>>> CAST_ID =
+            SynchedEntityData.defineId(UnderstudyEntity.class, EntityDataSerializers.OPTIONAL_LIVING_ENTITY_REFERENCE);
     private static final EntityDataAccessor<Boolean> TRUE_FORM =
             SynchedEntityData.defineId(UnderstudyEntity.class, EntityDataSerializers.BOOLEAN);
 
@@ -66,13 +67,13 @@ public class UnderstudyEntity extends PathfinderMob {
     }
 
     public void setCast(UUID castId, String castName) {
-        entityData.set(CAST_ID, Optional.of(castId));
+        entityData.set(CAST_ID, Optional.of(net.minecraft.world.entity.EntityReference.of(castId)));
         setCustomName(Component.literal(castName));
         setCustomNameVisible(true);
     }
 
     public Optional<UUID> getCastId() {
-        return entityData.get(CAST_ID);
+        return entityData.get(CAST_ID).map(net.minecraft.world.entity.EntityReference::getUUID);
     }
 
     /**
@@ -185,9 +186,9 @@ public class UnderstudyEntity extends PathfinderMob {
     }
 
     @Override
-    public boolean hurt(DamageSource source, float amount) {
+    public boolean hurtServer(net.minecraft.server.level.ServerLevel level, DamageSource source, float amount) {
         // /kill and the void still remove it; the Director notices it's gone and wraps up the scene.
-        if (source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return super.hurt(source, amount);
+        if (source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return super.hurtServer(level, source, amount);
         // Only a player hitting it counts as being "touched". Falls, fire, cactus and stray arrows do nothing.
         // A private body can only be touched by the one player who can see it (a friend's sweep attack doesn't count).
         if (!level().isClientSide()) {
@@ -203,7 +204,7 @@ public class UnderstudyEntity extends PathfinderMob {
     }
 
     @Override
-    public boolean isInvulnerableTo(DamageSource source) {
-        return !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY) && super.isInvulnerableTo(source);
+    public boolean isInvulnerableTo(net.minecraft.server.level.ServerLevel level, DamageSource source) {
+        return !source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY) && super.isInvulnerableTo(level, source);
     }
 }

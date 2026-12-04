@@ -13,7 +13,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -54,7 +54,7 @@ final class Apparitions {
         Apparition(Kind kind, ServerPlayer viewer, UnderstudyEntity body, long start, @Nullable String castName) {
             this.kind = kind;
             this.viewerId = viewer.getUUID();
-            this.viewerName = viewer.getGameProfile().getName();
+            this.viewerName = viewer.getGameProfile().name();
             this.level = (ServerLevel) viewer.level();
             this.body = body;
             this.start = start;
@@ -85,7 +85,7 @@ final class Apparitions {
         if (current != null) return "Something else is already following someone.";
         ServerLevel level = (ServerLevel) viewer.level();
         BlockPos spot = spotBehind(level, viewer);
-        if (spot == null) return "No room behind " + viewer.getGameProfile().getName()
+        if (spot == null) return "No room behind " + viewer.getGameProfile().name()
                 + ": they need 2 free blocks of air somewhere behind or beside them. Step away from the wall and cue it again.";
         UnderstudyEntity body = trueForm(level, viewer);
         if (body == null) return "Could not create the body.";
@@ -159,28 +159,28 @@ final class Apparitions {
     String follower(ServerPlayer viewer) {
         if (current != null) return "Something else is already following someone.";
         ServerLevel level = (ServerLevel) viewer.level();
-        String dim = level.dimension().location().toString();
+        String dim = level.dimension().identifier().toString();
         long now = director.ticks();
         Director.TrailPoint start = null;
         for (Director.TrailPoint t : director.trail(viewer.getUUID())) {
             if (!t.dimension().equals(dim) || now - t.tick() < 100) continue;
             if (t.pos().distanceTo(viewer.position()) >= 14) start = t;   // newest-first: keeps the oldest far one
         }
-        if (start == null) return viewer.getGameProfile().getName() + " hasn't walked far enough in the last 20 seconds.";
+        if (start == null) return viewer.getGameProfile().name() + " hasn't walked far enough in the last 20 seconds.";
         BlockPos spot = BlockPos.containing(start.pos());
         if (!Director.standable(level, spot)) return "Their path behind them isn't solid ground.";
 
         CastMember face = farFriend(viewer);
-        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (body == null) return "Could not create the body.";
         body.setOnlyVisibleTo(viewer.getUUID());
         if (face != null) {
             body.setCast(face.id, face.name);
         } else {
-            body.setCast(viewer.getUUID(), viewer.getGameProfile().getName());
+            body.setCast(viewer.getUUID(), viewer.getGameProfile().name());
             body.revealTrueForm();
         }
-        body.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), MobSpawnType.COMMAND, null);
+        body.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), EntitySpawnReason.COMMAND, null);
         body.setNoAi(true);   // it never walks: it's simply further along your path whenever you look away
         place(body, spot, viewer);
         level.addFreshEntity(body);
@@ -224,7 +224,7 @@ final class Apparitions {
             return;
         }
         // Unseen: it's a little further along their path.
-        String dim = a.level.dimension().location().toString();
+        String dim = a.level.dimension().identifier().toString();
         Director.TrailPoint next = null;
         for (Director.TrailPoint t : director.trail(viewer.getUUID())) {
             if (!t.dimension().equals(dim) || t.tick() <= a.trailTick + 20) continue;
@@ -250,7 +250,7 @@ final class Apparitions {
         UnderstudyEntity body = a.body;
         Vec3 face = viewer.getEyePosition().add(viewer.getViewVector(1.0F).scale(0.9));
         body.setNoAi(true);
-        body.moveTo(face.x, face.y - body.getEyeHeight(), face.z, body.getYRot(), 0F);
+        body.snapTo(face.x, face.y - body.getEyeHeight(), face.z, body.getYRot(), 0F);
         face(body, viewer);
         Stagecraft.stopMusic(viewer);
         Stagecraft.soundFor(viewer, SoundEvents.GHAST_SCREAM, SoundSource.HOSTILE, body.getEyePosition(), 1.0F, 0.5F);
@@ -265,7 +265,7 @@ final class Apparitions {
     private static void place(UnderstudyEntity body, BlockPos spot, ServerPlayer viewer) {
         Vec3 to = viewer.position().subtract(Vec3.atBottomCenterOf(spot));
         float yaw = (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90F;
-        body.moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, yaw, 0F);
+        body.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, yaw, 0F);
         body.setYHeadRot(yaw);
         body.setYBodyRot(yaw);
     }
@@ -280,10 +280,10 @@ final class Apparitions {
 
     @Nullable
     private static UnderstudyEntity trueForm(ServerLevel level, ServerPlayer viewer) {
-        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (body == null) return null;
         body.setOnlyVisibleTo(viewer.getUUID());
-        body.setCast(viewer.getUUID(), viewer.getGameProfile().getName());
+        body.setCast(viewer.getUUID(), viewer.getGameProfile().name());
         body.revealTrueForm();
         return body;
     }

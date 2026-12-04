@@ -118,7 +118,7 @@ final class Tension {
         }
         s.underground = Stagecraft.underground(p);
         s.dark = level.getMaxLocalRawBrightness(BlockPos.containing(p.getEyePosition())) <= 4;
-        s.night = level.dimension() == Level.OVERWORLD && level.isNight();
+        s.night = level.dimension() == Level.OVERWORLD && level.isDarkOutside();
         s.atBase = Stagecraft.inBaseZone(director.data(), level, p.blockPosition());
         s.lowHealth = p.getHealth() <= 8.0F;
         // Only a monster that's actually a threat holds a scare back: one in sight within 8 blocks, or one hunting
@@ -163,7 +163,7 @@ final class Tension {
         s.notesDue = me != null && me.notesRound != data.season.unmaskings + 1;
         s.mirrorLeft = !mirrored.contains(p.getUUID());
         s.jumpscareLeft = !jumpscared.contains(p.getUUID());
-        String dim = level.dimension().location().toString();
+        String dim = level.dimension().identifier().toString();
         long now = director.ticks();
         for (Director.TrailPoint t : director.trail(p.getUUID())) {
             if (t.dimension().equals(dim) && now - t.tick() >= 100 && t.pos().distanceTo(p.position()) >= 14) {
@@ -200,7 +200,7 @@ final class Tension {
             case ADVANCEMENT -> director.contradictions().falseAdvancement(p);
             case FORGERY -> director.contradictions().forgery(p);
             case FLICKER -> scene(p, SplitCast.Kind.FLICKER, forced);
-            case MIRROR -> me == null || !me.isCast() ? p.getGameProfile().getName() + " isn't in the cast, so it has no face of theirs to wear."
+            case MIRROR -> me == null || !me.isCast() ? p.getGameProfile().name() + " isn't in the cast, so it has no face of theirs to wear."
                     : director.splitCast().start(p, me, SplitCast.Kind.MIRROR, forced);
             case LEFT_GAME -> {
                 CastMember friend = onlineFriend(p, 0);
@@ -210,7 +210,7 @@ final class Tension {
                 CastMember friend = onlineFriend(p, forced ? 0 : 64);
                 yield friend == null ? "No other cast member is online and out of sight." : n.fakeDeath(p, friend);
             }
-            case NOTES -> me == null || !me.isCast() ? p.getGameProfile().getName() + " isn't in the cast." : n.notes(p, me);
+            case NOTES -> me == null || !me.isCast() ? p.getGameProfile().name() + " isn't in the cast." : n.notes(p, me);
             case ECHO -> director.ambience().echo(p, forced);
             case LIGHTS_OUT -> traps.lightsOut(p);
             case BEHIND_YOU -> director.apparitions().behindYou(p);
@@ -299,7 +299,7 @@ final class Tension {
         if (s.atBase) mood.add("at base");
         if (s.lowHealth) mood.add("low health");
         if (s.hostileNear) mood.add("monsters near");
-        return p.getGameProfile().getName() + ": " + dreadOf(p.getUUID()).describe(director.ticks(), pacing())
+        return p.getGameProfile().name() + ": " + dreadOf(p.getUUID()).describe(director.ticks(), pacing())
                 + (mood.isEmpty() ? "" : " [" + String.join(", ", mood) + "]");
     }
 }

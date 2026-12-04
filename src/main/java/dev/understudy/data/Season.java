@@ -86,18 +86,18 @@ public final class Season {
         Season s = new Season();
         if (tag.isEmpty()) return s;
         // Worlds from before 0.8 kept a day-based clock: the play clock starts fresh.
-        s.playTicks = Math.max(0, tag.getLong("playTicks"));
-        if (tag.contains("storyStart")) s.storyStartTicks = tag.getLong("storyStart");
-        else if (tag.contains("roundStart")) s.storyStartTicks = tag.getLong("roundStart");
+        s.playTicks = Math.max(0, tag.getLongOr("playTicks", 0L));
+        if (tag.contains("storyStart")) s.storyStartTicks = tag.getLongOr("storyStart", 0L);
+        else if (tag.contains("roundStart")) s.storyStartTicks = tag.getLongOr("roundStart", 0L);
         if (tag.contains("unmaskings")) {
-            s.unmaskings = Math.max(0, tag.getInt("unmaskings"));
-            s.unmaskingsWon = Math.max(0, tag.getInt("unmaskingsWon"));
-            s.unmaskingsLost = Math.max(0, tag.getInt("unmaskingsLost"));
-            s.lastUnmaskingTicks = tag.contains("lastUnmasking") ? tag.getLong("lastUnmasking") : -1;
+            s.unmaskings = Math.max(0, tag.getIntOr("unmaskings", 0));
+            s.unmaskingsWon = Math.max(0, tag.getIntOr("unmaskingsWon", 0));
+            s.unmaskingsLost = Math.max(0, tag.getIntOr("unmaskingsLost", 0));
+            s.lastUnmaskingTicks = tag.contains("lastUnmasking") ? tag.getLongOr("lastUnmasking", 0L) : -1;
         } else {
             // 0.7 finales (wins and losses) count as Unmaskings already played.
-            s.unmaskingsWon = Math.max(0, tag.getInt("wins"));
-            s.unmaskingsLost = Math.max(0, tag.getInt("losses"));
+            s.unmaskingsWon = Math.max(0, tag.getIntOr("wins", 0));
+            s.unmaskingsLost = Math.max(0, tag.getIntOr("losses", 0));
             s.unmaskings = s.unmaskingsWon + s.unmaskingsLost;
         }
         return s;

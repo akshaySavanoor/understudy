@@ -12,7 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.ai.util.DefaultRandomPos;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -66,7 +66,7 @@ public final class SplitCast {
 
         Flicker(ServerPlayer viewer, CastMember member, long startTick) {
             this.viewerId = viewer.getUUID();
-            this.viewerName = viewer.getGameProfile().getName();
+            this.viewerName = viewer.getGameProfile().name();
             this.member = member;
             this.level = (ServerLevel) viewer.level();
             this.startTick = startTick;
@@ -140,7 +140,7 @@ public final class SplitCast {
             if (canWhisper(member)) options.add(Kind.WHISPER);
             if (canFlicker(member, viewer) && random.nextBoolean()) options.add(Kind.FLICKER);
         }
-        if (options.isEmpty()) return "Nothing fits right now: " + member.name + " is too close to " + viewer.getGameProfile().getName()
+        if (options.isEmpty()) return "Nothing fits right now: " + member.name + " is too close to " + viewer.getGameProfile().name()
                 + " and has no learned chat lines yet.";
 
         Kind chosen = options.get(random.nextInt(options.size()));
@@ -185,9 +185,9 @@ public final class SplitCast {
     private String whisper(ServerPlayer viewer, CastMember member) {
         if (!canWhisper(member)) return member.name + " hasn't consented to chat, or there aren't enough lines learned yet.";
         String line = Speech.line(director, member, viewer, Speech.whisperRole(viewer));
-        if (line == null) return member.name + " has no line " + viewer.getGameProfile().getName() + " hasn't seen.";
+        if (line == null) return member.name + " has no line " + viewer.getGameProfile().name() + " hasn't seen.";
         director.sendFakeChat(viewer, member, line);
-        record(member, viewer.getGameProfile().getName(), List.of(line), 0, Kind.WHISPER, "a line only they received");
+        record(member, viewer.getGameProfile().name(), List.of(line), 0, Kind.WHISPER, "a line only they received");
         return null;
     }
 
@@ -196,7 +196,7 @@ public final class SplitCast {
     @Nullable
     private String startFlicker(ServerPlayer viewer, CastMember member) {
         if (!canFlicker(member, viewer)) return "The real " + member.name + " must be online, in the same dimension and 6-48 blocks from "
-                + viewer.getGameProfile().getName() + ".";
+                + viewer.getGameProfile().name() + ".";
         flicker = new Flicker(viewer, member, director.ticks());
         return null;
     }
@@ -218,7 +218,7 @@ public final class SplitCast {
                 return;
             }
             if (!isLookingAt(viewer, real) || real.distanceTo(viewer) < 4) return;
-            UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(f.level);
+            UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(f.level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
             if (body == null) {
                 endFlicker("no body");
                 return;
@@ -227,7 +227,7 @@ public final class SplitCast {
             body.setCast(f.member.id, f.member.name);
             body.revealTrueForm();
             body.setNoAi(true);
-            body.moveTo(real.getX(), real.getY(), real.getZ(), real.getYRot(), real.getXRot());
+            body.snapTo(real.getX(), real.getY(), real.getZ(), real.getYRot(), real.getXRot());
             f.level.addFreshEntity(body);
             f.body = body;
             f.flickerStart = now;
@@ -240,7 +240,7 @@ public final class SplitCast {
         }
         // Their real body disappears on this one screen, and the true form stands exactly where they are.
         viewer.connection.send(new ClientboundSetEntityDataPacket(real.getId(), List.of(UnderstudyEntity.sharedFlags(real, true))));
-        body.moveTo(real.getX(), real.getY(), real.getZ(), real.getYRot(), real.getXRot());
+        body.snapTo(real.getX(), real.getY(), real.getZ(), real.getYRot(), real.getXRot());
         body.setYHeadRot(real.getYHeadRot());
         if (now - f.flickerStart >= FLICKER_TICKS) endFlicker("saw the real " + f.member.name + "'s face slip");
     }
@@ -269,23 +269,23 @@ public final class SplitCast {
         if (!forced && !realOneFarAway(member, viewer)) return "The real " + member.name + " is too close.";
         ServerLevel level = (ServerLevel) viewer.level();
         BlockPos spot = findWatchSpot(level, viewer, member, forced);
-        if (spot == null) return "No hidden spot 14-32 blocks from " + viewer.getGameProfile().getName() + ".";
+        if (spot == null) return "No hidden spot 14-32 blocks from " + viewer.getGameProfile().name() + ".";
 
-        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level);
+        UnderstudyEntity body = UnderstudyMod.UNDERSTUDY.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         if (body == null) return "Could not create the body.";
         body.setOnlyVisibleTo(viewer.getUUID());   // before adding: nobody else is ever sent this entity
         body.setCast(member.id, member.name);
         Vec3 toViewer = viewer.position().subtract(Vec3.atBottomCenterOf(spot));
         float yaw = (float) (Mth.atan2(toViewer.z, toViewer.x) * Mth.RAD_TO_DEG) - 90F;
-        body.moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, yaw, 0F);
+        body.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, yaw, 0F);
         body.setYHeadRot(yaw);
-        body.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), MobSpawnType.COMMAND, null);
+        body.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), EntitySpawnReason.COMMAND, null);
         // The client finds the skin through the tab list. If the friend is offline, give only this viewer an
         // unlisted entry: the skin resolves, but nothing appears in their tab list.
         boolean offline = director.server().getPlayerList().getPlayer(member.id) == null;
         if (offline) FakePresence.showRowTo(viewer, member, 50, false);
         level.addFreshEntity(body);
-        watch = new Watch(viewer.getUUID(), viewer.getGameProfile().getName(), member, level, body, director.ticks());
+        watch = new Watch(viewer.getUUID(), viewer.getGameProfile().name(), member, level, body, director.ticks());
         watch.hiddenRow = offline;
         return null;
     }
@@ -298,7 +298,7 @@ public final class SplitCast {
     @Nullable
     private BlockPos findWatchSpot(ServerLevel level, ServerPlayer viewer, CastMember member, boolean forced) {
         List<BlockPos> candidates = new ArrayList<>();
-        Map<Long, int[]> cells = member.cells.get(level.dimension().location().toString());
+        Map<Long, int[]> cells = member.cells.get(level.dimension().identifier().toString());
         if (cells != null) {
             for (int[] c : cells.values()) {
                 BlockPos p = new BlockPos(c[0], c[1], c[2]);
@@ -433,7 +433,7 @@ public final class SplitCast {
         w.revealTick = director.ticks();
         body.revealTrueForm();
         accuser.addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.DARKNESS, 80, 0, false, false));
-        accuser.playNotifySound(net.minecraft.sounds.SoundEvents.BELL_RESONATE, net.minecraft.sounds.SoundSource.HOSTILE, 1.5F, 0.5F);
+        dev.understudy.Mc.notify(accuser, net.minecraft.sounds.SoundEvents.BELL_RESONATE, net.minecraft.sounds.SoundSource.HOSTILE, 1.5F, 0.5F);
         // Caught: scenes rest for an extra cooldown.
         director.data().lastSceneMillis = System.currentTimeMillis() + director.data().intensity.sceneCooldownMillis;
     }

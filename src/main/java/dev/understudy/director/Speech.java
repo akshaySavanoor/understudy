@@ -83,7 +83,7 @@ public final class Speech {
     /** Learns a public chat line with its role, heard by everyone online right now. */
     public static void learn(CastMember member, ServerPlayer sender, String line) {
         Set<UUID> heard = new HashSet<>();
-        for (ServerPlayer p : sender.server.getPlayerList().getPlayers()) heard.add(p.getUUID());
+        for (ServerPlayer p : sender.level().getServer().getPlayerList().getPlayers()) heard.add(p.getUUID());
         member.addLine(line, chatRole(sender), heard);
     }
 
@@ -122,16 +122,16 @@ public final class Speech {
         if (!member.chatConsent) return null;
         Map<UUID, String> who = new LinkedHashMap<>();
         for (ServerPlayer p : listeners) {
-            if (!p.getUUID().equals(member.id)) who.put(p.getUUID(), p.getGameProfile().getName());
+            if (!p.getUUID().equals(member.id)) who.put(p.getUUID(), p.getGameProfile().name());
         }
         // A scene that plays you to yourself (solo, or "two of you"): you are the audience.
         if (who.isEmpty()) {
-            for (ServerPlayer p : listeners) who.put(p.getUUID(), p.getGameProfile().getName());
+            for (ServerPlayer p : listeners) who.put(p.getUUID(), p.getGameProfile().name());
         }
         if (who.isEmpty()) return null;
         Set<String> names = new HashSet<>();
         for (CastMember m : director.data().cast.values()) names.add(m.name);
-        for (ServerPlayer p : director.server().getPlayerList().getPlayers()) names.add(p.getGameProfile().getName());
+        for (ServerPlayer p : director.server().getPlayerList().getPlayers()) names.add(p.getGameProfile().name());
 
         List<ChatLines.Line> lines = member.chatLines();
         // Calls already used by older lures count as replayed.

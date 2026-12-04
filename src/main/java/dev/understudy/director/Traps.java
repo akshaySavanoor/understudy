@@ -78,7 +78,7 @@ public final class Traps {
 
         Bait(ServerPlayer target, ServerLevel level, BlockPos wall, BlockPos stand, long expires, boolean lethal, @Nullable String castName) {
             this.targetId = target.getUUID();
-            this.targetName = target.getGameProfile().getName();
+            this.targetName = target.getGameProfile().name();
             this.level = level;
             this.wall = wall;
             this.stand = stand;
@@ -122,10 +122,10 @@ public final class Traps {
     @Nullable
     String collapse(ServerPlayer target, boolean lethal, boolean forced) {
         ServerLevel level = (ServerLevel) target.level();
-        if (!target.onGround()) return target.getGameProfile().getName() + " isn't standing on the ground.";
+        if (!target.onGround()) return target.getGameProfile().name() + " isn't standing on the ground.";
         Plan plan = planCollapse(level, floorUnder(target), lethal, forced);
         if (plan == null) return "There's no natural floor with a " + MIN_DROP + "-" + (lethal ? MAX_LETHAL_DROP : MAX_SAFE_DROP)
-                + " block drop under " + target.getGameProfile().getName() + ". Stand on natural stone or dirt right above a cave"
+                + " block drop under " + target.getGameProfile().name() + ". Stand on natural stone or dirt right above a cave"
                 + " (not near builds or spawn), then cue it again.";
         execute(level, plan, target, lethal);
         dangerousThisSession.merge(target.getUUID(), 1, Integer::sum);
@@ -280,7 +280,7 @@ public final class Traps {
             dangerousThisSession.merge(target.getUUID(), 1, Integer::sum);
             return null;
         }
-        return "No hollow natural floor next to a stone wall within 10 blocks of " + target.getGameProfile().getName()
+        return "No hollow natural floor next to a stone wall within 10 blocks of " + target.getGameProfile().name()
                 + ". Try it in a cave with natural stone walls and a cave or drop under the floor.";
     }
 
@@ -357,7 +357,7 @@ public final class Traps {
         BlockPos c = target.blockPosition();
         List<BlockPos> lights = Stagecraft.lightsNear(level, c, LIGHTS_RADIUS);
         if (lights.size() < 2) return "Fewer than 2 torches or lanterns within " + LIGHTS_RADIUS + " blocks of "
-                + target.getGameProfile().getName() + ". Place a few torches nearby and cue it again.";
+                + target.getGameProfile().name() + ". Place a few torches nearby and cue it again.";
         lights.sort(Comparator.comparingDouble((BlockPos p) -> p.distSqr(c)).reversed());
         List<BlockPos> out = lights.subList(0, Math.min(24, lights.size()));
         UUID id = target.getUUID();
@@ -403,7 +403,7 @@ public final class Traps {
     /** In a narrow tunnel, the way they came is quietly filled with the tunnel's own stone, behind their back. */
     @Nullable
     String seal(ServerPlayer target, boolean forced) {
-        if (!Stagecraft.underground(target)) return target.getGameProfile().getName() + " isn't underground. Sealed needs a narrow"
+        if (!Stagecraft.underground(target)) return target.getGameProfile().name() + " isn't underground. Sealed needs a narrow"
                 + " tunnel with rock overhead: walk 10+ blocks along it, then cue it within 20 seconds.";
         ServerLevel level = (ServerLevel) target.level();
         Vec3 here = target.position();
@@ -411,7 +411,7 @@ public final class Traps {
         long now = director.ticks();
         for (Director.TrailPoint point : director.trail(target.getUUID())) {
             long age = now - point.tick();
-            if (age < 60 || age > 400 || !point.dimension().equals(level.dimension().location().toString())) continue;
+            if (age < 60 || age > 400 || !point.dimension().equals(level.dimension().identifier().toString())) continue;
             double d = point.pos().distanceTo(here);
             if (d < 5 || d > 12) continue;
             Vec3 dir = point.pos().subtract(here).normalize();
@@ -437,7 +437,7 @@ public final class Traps {
             note(target, null, "the way back was sealed with " + fill.size() + " blocks of stone");
             return null;
         }
-        return "No narrow tunnel behind " + target.getGameProfile().getName() + " in the last 20 seconds of their path. Walk 10+"
+        return "No narrow tunnel behind " + target.getGameProfile().name() + " in the last 20 seconds of their path. Walk 10+"
                 + " blocks along a 1-3 block wide tunnel (not a big cave room), keep facing forward, and cue it within 20 seconds.";
     }
 
@@ -463,7 +463,7 @@ public final class Traps {
     // ---------------------------------------------------------------- helpers
 
     private void note(ServerPlayer target, @Nullable String castName, String outcome) {
-        String name = target.getGameProfile().getName();
+        String name = target.getGameProfile().name();
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), castName == null ? "nobody" : castName,
                 List.of(name), List.of(), 0, "only " + name + " (trap): " + outcome));
     }

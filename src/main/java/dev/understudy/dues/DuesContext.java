@@ -9,14 +9,18 @@ import java.util.*;
 import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.*;
 import net.minecraft.stats.*;
 import net.minecraft.tags.*;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.animal.*;
+import net.minecraft.world.entity.animal.cow.Cow;
+import net.minecraft.world.entity.animal.feline.Cat;
+import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.monster.*;
-import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.player.StackedContents;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.*;
@@ -43,14 +47,14 @@ final class DuesContext {
     static Collection<TaskGenerator.Opportunity> read(Director d, ServerPlayer p, boolean allowSocial) {
         DuesContext c = new DuesContext(d, p);
         if (p.level().dimension() == Level.NETHER
-                && !c.data.of(p.getUUID()).portals.containsKey(Level.NETHER.location().toString())) return List.of();
-        c.survey(p.serverLevel(), p.blockPosition());
+                && !c.data.of(p.getUUID()).portals.containsKey(Level.NETHER.identifier().toString())) return List.of();
+        c.survey(p.level(), p.blockPosition());
         c.recipes();
         if (allowSocial) c.social();
         // A used portal is evidence of access. Only offer remote terrain we can still verify.
         var ledger = c.data.of(p.getUUID());
         for (ServerLevel other : d.server().getAllLevels()) {
-            Long at = ledger.portals.get(other.dimension().location().toString());
+            Long at = ledger.portals.get(other.dimension().identifier().toString());
             if (at != null && other != c.player.level() && other.hasChunkAt(BlockPos.of(at)))
                 c.survey(other, BlockPos.of(at));
         }
@@ -83,7 +87,7 @@ final class DuesContext {
             twists.addAll(EnumSet.of(ALONE, UNSEEN));
         if (level.dimension() == Level.OVERWORLD) {
             twists.addAll(EnumSet.of(NIGHT, AWAKE));
-            if (level.isDay())
+            if (level.isBrightOutside())
                 twists.add(DAY);
             if (level.isRainingAt(pos))
                 twists.add(RAIN);
@@ -91,23 +95,23 @@ final class DuesContext {
         if (cave && action.equals("mine") && !level.canSeeSky(pos))
             twists.add(BELOW);
         if (!social && level == player.level()
-            && !player.serverLevel()
+            && !player.level()
                 .getEntitiesOfClass(dev.understudy.entity.UnderstudyEntity.class, player.getBoundingBox().inflate(32),
                     e -> e.isVisibleTo(player))
                 .isEmpty())
             twists.add(WATCH);
         if (action.equals("collect")
-            && player.getInventory().contains(s -> s.getItem() instanceof TieredItem t && t.getTier() == Tiers.WOOD))
+            && player.getInventory().contains(dev.understudy.Mc::woodenTool))
             twists.add(WOOD);
         if (action.equals("survive") || social)
             twists = EnumSet.of(ANY, LIFE, DARK, FAST);
         double played = player.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)) / 1200.0;
         Stat<?> stat = switch (action) {
             case "mine", "collect", "harvest" ->
-                Stats.BLOCK_MINED.get(BuiltInRegistries.BLOCK.get(ResourceLocation.parse(target)));
+                Stats.BLOCK_MINED.get(BuiltInRegistries.BLOCK.getValue(Identifier.parse(target)));
             case "craft", "cook", "smelt" ->
-                Stats.ITEM_CRAFTED.get(BuiltInRegistries.ITEM.get(ResourceLocation.parse(target)));
-            case "kill" -> Stats.ENTITY_KILLED.get(BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse(target)));
+                Stats.ITEM_CRAFTED.get(BuiltInRegistries.ITEM.getValue(Identifier.parse(target)));
+            case "kill" -> Stats.ENTITY_KILLED.get(BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(target)));
             default -> null;
         };
         rate = TaskGenerator.rate(rate, stat == null ? 0 : player.getStats().getValue(stat), played);
@@ -123,7 +127,7 @@ final class DuesContext {
         };
         var adv = milestone.isEmpty()
             ? null
-            : director.server().getAdvancements().get(ResourceLocation.withDefaultNamespace(milestone));
+            : director.server().getAdvancements().get(Identifier.withDefaultNamespace(milestone));
         boolean fresh = newRecipe || adv != null && !player.getAdvancements().getOrStartProgress(adv).isDone();
         boolean combat = action.equals("kill") || action.equals("lure");
         boolean fitsStory = social && DebtRules.stage(data.of(player.getUUID()).debt) >= 2
@@ -134,9 +138,9 @@ final class DuesContext {
             var partner = data.players.get(UUID.fromString(target.substring("friend/".length())));
             if (partner != null && partner.presentAtDawn == data.dawn) score++;
             var online = director.server().getPlayerList().getPlayer(UUID.fromString(target.substring("friend/".length())));
-            if (online != null && net.minecraft.Util.getMillis() - online.getLastActionTime() < 180_000) score++;
+            if (online != null && net.minecraft.util.Util.getMillis() - online.getLastActionTime() < 180_000) score++;
         }
-        String dim = level.dimension().location().toString();
+        String dim = level.dimension().identifier().toString();
         options.putIfAbsent(action + target,
             new TaskGenerator.Opportunity(
                 action, target, label, dim, pos.asLong(), Math.min(cap, 256), rate, score, twists));
@@ -162,7 +166,7 @@ final class DuesContext {
                     sample(surface.below(), counts, first);
                     sample(surface.below(2), counts, first);
                     world.getBiome(surface).unwrapKey().ifPresent(
-                        k -> biomes.putIfAbsent(k.location().toString(), surface));
+                        k -> biomes.putIfAbsent(k.identifier().toString(), surface));
                 }
                 for (int dy = -6; dy <= 6; dy++) sample(column.above(dy), counts, first);
             }
@@ -224,13 +228,13 @@ final class DuesContext {
             water = true;
         if (b instanceof CropBlock crop && !crop.isMaxAge(state))
             return;
-        if (!(b instanceof CropBlock || state.is(BlockTags.LOGS) || state.is(BlockTags.DIRT)
+        if (!(b instanceof CropBlock || state.is(BlockTags.LOGS) || state.is(BlockTags.SUBSTRATE_OVERWORLD)
                 || state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.BASE_STONE_NETHER)
                 || state.is(BlockTags.MINEABLE_WITH_PICKAXE) && id(b).contains("ore")))
             return;
         if (state.requiresCorrectToolForDrops() && !player.getInventory().contains(s -> s.isCorrectToolForDrops(state)))
             return;
-        if (!state.is(BlockTags.DIRT) && !state.is(BlockTags.LOGS) && !(b instanceof CropBlock)
+        if (!state.is(BlockTags.SUBSTRATE_OVERWORLD) && !state.is(BlockTags.LOGS) && !(b instanceof CropBlock)
             && Arrays.stream(Direction.values()).map(p::relative)
                 .noneMatch(adjacent -> level.hasChunkAt(adjacent) && level.getBlockState(adjacent).isAir()))
             return;
@@ -246,7 +250,7 @@ final class DuesContext {
             if (m instanceof Animal || m instanceof Enemy)
                 animals.merge(m.getType(), 1, Integer::sum);
             if (m instanceof Animal a && !a.isBaby()
-                && player.getInventory().items.stream().filter(a::isFood).mapToInt(ItemStack::getCount).sum() >= 2
+                && player.getInventory().getNonEquipmentItems().stream().filter(a::isFood).mapToInt(ItemStack::getCount).sum() >= 2
                 && nearby.stream().anyMatch(o -> o != m && o.getType() == m.getType() && !o.isBaby()))
                 add("breed", id(m.getType()), "Breed a pair of " + name, m.blockPosition(), 1, 1);
             if (m instanceof Cat && (has(Items.COD) || has(Items.SALMON)) || m instanceof Wolf && has(Items.BONE))
@@ -255,7 +259,7 @@ final class DuesContext {
                 add("shear", "sheep", "Shear a sheep", m.blockPosition(), 1, 1);
             if (m instanceof Cow && !m.isBaby() && has(Items.BUCKET))
                 add("milk", "cow", "Milk a cow", m.blockPosition(), 1, 1);
-            if (m instanceof net.minecraft.world.entity.animal.horse.AbstractHorse h && h.isSaddled())
+            if (m instanceof net.minecraft.world.entity.animal.equine.AbstractHorse h && h.isSaddled())
                 add("ride", id(m.getType()), "Ride a " + name + " for {n} seconds", m.blockPosition(), 600, 25);
             if (m instanceof Villager v
                 && v.getOffers().stream().anyMatch(
@@ -271,31 +275,39 @@ final class DuesContext {
     private boolean hasCost(ItemStack cost) {
         return cost.isEmpty() || player.getInventory().countItem(cost.getItem()) >= cost.getCount();
     }
+    /** Whether the 2×2 grid in the inventory can make it (what 1.21.1 called canCraftInDimensions(2, 2)). */
+    private static boolean fitsInventoryGrid(Recipe<?> r) {
+        if (r instanceof net.minecraft.world.item.crafting.ShapedRecipe shaped)
+            return shaped.getWidth() <= 2 && shaped.getHeight() <= 2;
+        return r.placementInfo().ingredients().size() <= 4;
+    }
     private void recipes() {
-        StackedContents bag = new StackedContents();
-        player.getInventory().items.forEach(bag::accountSimpleStack);
+        var bag = new net.minecraft.world.entity.player.StackedItemContents();
+        player.getInventory().getNonEquipmentItems().forEach(bag::accountSimpleStack);
         boolean table = has(Items.CRAFTING_TABLE) || stations.contains(Blocks.CRAFTING_TABLE);
         boolean furnace = has(Items.FURNACE) || stations.contains(Blocks.FURNACE);
-        boolean fuel = player.getInventory().contains(AbstractFurnaceBlockEntity::isFuel);
-        for (var holder : level.getRecipeManager().getRecipes()) {
+        boolean fuel = player.getInventory().contains(level.fuelValues()::isFuel);
+        var displayContext = net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(level);
+        for (var holder : level.recipeAccess().getRecipes()) {
             Recipe<?> r = holder.value();
-            if (r.isSpecial() || r.getIngredients().isEmpty())
+            if (r.isSpecial() || r.placementInfo().isImpossibleToPlace() || r.placementInfo().ingredients().isEmpty()
+                    || r.display().isEmpty())
                 continue;
             boolean craft = r.getType() == RecipeType.CRAFTING;
-            if (craft ? !table && !r.canCraftInDimensions(2, 2)
+            if (craft ? !table && !fitsInventoryGrid(r)
                       : r.getType() != RecipeType.SMELTING || !furnace || !fuel)
                 continue;
-            ItemStack out = r.getResultItem(level.registryAccess());
+            ItemStack out = r.display().getFirst().result().resolveForFirstStack(displayContext);
             if (out.isEmpty())
                 continue;
-            int available = bag.getBiggestCraftableStack(holder, 64, null) * out.getCount();
+            int available = bag.getBiggestCraftableStack(r, 64, null) * out.getCount();
             if (available == 0)
                 continue;
             boolean food = out.has(DataComponents.FOOD);
             String action = craft ? "craft" : food ? "cook" : "smelt";
-            var advancement = director.server().getAdvancements().get(ResourceLocation.withDefaultNamespace("recipes/"
+            var advancement = director.server().getAdvancements().get(Identifier.withDefaultNamespace("recipes/"
                 + (r instanceof CraftingRecipe cr ? cr.category().getSerializedName() : "misc") + "/"
-                + holder.id().getPath()));
+                + holder.id().identifier().getPath()));
             newRecipe = advancement != null && !player.getAdvancements().getOrStartProgress(advancement).isDone();
             add(action, id(out.getItem()),
                 (craft         ? "Craft"
@@ -310,8 +322,8 @@ final class DuesContext {
             add("enchant", "enchant", "Enchant an item at a table", origin, 1, 1);
         if ((stations.contains(Blocks.BREWING_STAND) || has(Items.BREWING_STAND)) && has(Items.BLAZE_POWDER)) {
             var brewing = level.potionBrewing();
-            for (ItemStack potion : player.getInventory().items)
-                for (ItemStack ingredient : player.getInventory().items) {
+            for (ItemStack potion : player.getInventory().getNonEquipmentItems())
+                for (ItemStack ingredient : player.getInventory().getNonEquipmentItems()) {
                     if (!potion.is(Items.POTION) || !brewing.hasMix(potion, ingredient))
                         continue;
                     var result = brewing.mix(ingredient, potion);
@@ -320,14 +332,14 @@ final class DuesContext {
                         contents.potion()
                             .flatMap(h -> h.unwrapKey())
                             .ifPresent(k
-                                -> add("brew", k.location().toString(), "Brew " + result.getHoverName().getString(),
+                                -> add("brew", k.identifier().toString(), "Brew " + result.getHoverName().getString(),
                                     origin, 1, 1));
                 }
         }
         if (has(Items.MAP))
             add("map", "map", "Start a fresh map and survey {n} different map squares", origin, 80, 4);
         if (stations.contains(Blocks.FARMLAND))
-            for (ItemStack s : player.getInventory().items)
+            for (ItemStack s : player.getInventory().getNonEquipmentItems())
                 if (s.getItem() instanceof BlockItem b && b.getBlock() instanceof CropBlock)
                     add("plant", id(b.getBlock()), "Plant {n} × " + s.getHoverName().getString(), origin, s.getCount(),
                         1.2);
@@ -341,7 +353,7 @@ final class DuesContext {
                 || data.players.values().stream().anyMatch(
                     l -> l.task != null && l.task.target().equals("friend/" + friend.getUUID())))
                 continue;
-            String target = "friend/" + friend.getUUID(), name = friend.getGameProfile().getName();
+            String target = "friend/" + friend.getUUID(), name = friend.getGameProfile().name();
             for (var o : List.copyOf(options.values()))
                 if (o.action().equals("reach")) {
                     BlockPos at = BlockPos.of(o.place());
@@ -350,7 +362,7 @@ final class DuesContext {
                     break;
                 }
             var other = data.players.get(friend.getUUID());
-            if (other != null && other.lastChestDim.equals(level.dimension().location().toString())) {
+            if (other != null && other.lastChestDim.equals(level.dimension().identifier().toString())) {
                 BlockPos chest = BlockPos.of(other.lastChest);
                 if (level.hasChunkAt(chest) && level.getBlockEntity(chest) instanceof net.minecraft.world.Container c
                     && !c.isEmpty())
