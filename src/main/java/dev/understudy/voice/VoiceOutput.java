@@ -11,15 +11,18 @@ import java.util.List;
 public interface VoiceOutput {
     VoiceOutput NONE = new VoiceOutput() {
         @Override public boolean available() { return false; }
-        @Override public void playFromEntity(List<byte[]> clip, Entity source, @Nullable java.util.UUID onlyListener) {}
-        @Override public void playAt(List<byte[]> clip, ServerLevel level, Vec3 pos, @Nullable java.util.UUID onlyListener) {}
+        @Override public void playFromEntity(List<byte[]> clip, Entity source, @Nullable java.util.UUID onlyListener, int corruption) {}
+        @Override public void playAt(List<byte[]> clip, ServerLevel level, Vec3 pos, @Nullable java.util.UUID onlyListener, int corruption) {}
     };
 
     boolean available();
 
-    /** Plays a clip as if {@code source} were speaking. With {@code onlyListener}, nobody else hears it. */
-    void playFromEntity(List<byte[]> clip, Entity source, @Nullable java.util.UUID onlyListener);
+    /**
+     * Plays a clip as if {@code source} were speaking. With {@code onlyListener}, nobody else hears it.
+     * @param corruption story stage 0-3, see {@link VoiceDsp}
+     */
+    void playFromEntity(List<byte[]> clip, Entity source, @Nullable java.util.UUID onlyListener, int corruption);
 
     /** Plays a clip from a point in the world. */
-    void playAt(List<byte[]> clip, ServerLevel level, Vec3 pos, @Nullable java.util.UUID onlyListener);
+    void playAt(List<byte[]> clip, ServerLevel level, Vec3 pos, @Nullable java.util.UUID onlyListener, int corruption);
 }
