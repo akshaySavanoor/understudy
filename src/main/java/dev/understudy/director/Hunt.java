@@ -2,6 +2,7 @@ package dev.understudy.director;
 
 import dev.understudy.UnderstudyMod;
 import dev.understudy.data.CastMember;
+import dev.understudy.speech.LineRole;
 import dev.understudy.data.Danger;
 import dev.understudy.data.Intensity;
 import dev.understudy.data.UnderstudyData;
@@ -270,7 +271,8 @@ final class Hunt {
         }
         if (voices.isEmpty()) return;
         CastMember m = voices.get(random.nextInt(voices.size()));
-        String line = ChatStyle.reply(m.lines, random);
+        String line = Speech.line(director, m, director.server().getPlayerList().getPlayers(), LineRole.DANGER);
+        if (line == null) return;
         director.speakToAll(m, line);
         show.said.add(line);
     }
