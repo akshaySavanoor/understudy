@@ -28,6 +28,8 @@ public class UnderstudyData extends SavedData {
     /** Where anyone has built (cast or not): traps and world tricks stay away. Never reset. */
     public dev.understudy.dues.DuesData dues = new dev.understudy.dues.DuesData();
     public Bases bases = new Bases();
+    /** Items in transit between a player and a chest, until a crash can no longer lose them. */
+    public Custody custody = new Custody();
     public final List<PlaybillEntry> playbill = new ArrayList<>();
     public Intensity intensity = Intensity.STANDARD;
     public boolean enabled = true;
@@ -79,6 +81,32 @@ public class UnderstudyData extends SavedData {
     public void markLureUsed(UUID target, String line) {
         usedLures.add(target + ":" + line);
         while (usedLures.size() > MAX_USED_LURES) usedLures.remove(usedLures.iterator().next());
+        setDirty();
+    }
+
+    /**
+     * Writes understudy.dat now, before items change hands, so a crash can't leave the move unrecorded. Written to a
+     * temporary file and swapped in, so a crash mid-write can't corrupt the old file either.
+     */
+    public void writeNow(MinecraftServer server) {
+        java.nio.file.Path file = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)
+                .resolve("data").resolve("understudy.dat");
+        try {
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Path tmp = file.resolveSibling("understudy.dat.tmp");
+            CompoundTag root = new CompoundTag();
+            root.put("data", save(new CompoundTag(), server.registryAccess()));
+            net.minecraft.nbt.NbtUtils.addCurrentDataVersion(root);
+            net.minecraft.nbt.NbtIo.writeCompressed(root, tmp);
+            try {
+                java.nio.file.Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (java.io.IOException e) {
+            dev.understudy.UnderstudyMod.LOG.error("Understudy: could not write custody record early", e);
+        }
         setDirty();
     }
 
@@ -143,6 +171,7 @@ public class UnderstudyData extends SavedData {
         tag.put("season", season.save());
         tag.put("dues", dues.save());
         tag.put("bases", bases.save());
+        tag.put("custody", custody.save());
         ListTag lures = new ListTag();
         for (String k : usedLures) lures.add(net.minecraft.nbt.StringTag.valueOf(k));
         tag.put("usedLures", lures);
@@ -180,6 +209,7 @@ public class UnderstudyData extends SavedData {
         data.season = Season.load(tag.getCompound("season"));
         data.dues = dev.understudy.dues.DuesData.load(tag.getCompound("dues"));
         data.bases = Bases.load(tag.getCompound("bases"));
+        data.custody = Custody.load(tag.getList("custody", Tag.TAG_COMPOUND));
         for (Tag t : tag.getList("usedLures", Tag.TAG_STRING)) data.usedLures.add(t.getAsString());
         for (Tag t : tag.getList("recast", Tag.TAG_COMPOUND)) {
             CompoundTag ct = (CompoundTag) t;

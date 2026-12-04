@@ -157,6 +157,12 @@ final class LostProperty {
             l.searchRetryAt = level.getGameTime() + 40;
             return false;
         }
+        // Written to disk before anything moves, so a crash can't lose it (see Safekeeping).
+        List<ItemStack> moving = new ArrayList<>();
+        for (int i : slots) moving.add(p.getInventory().getItem(i).copy());
+        if (bed != null) moving.add(new ItemStack(level.getBlockState(bed).getBlock()));
+        Safekeeping.before(d, p.getUUID(), "lost-property", level, place.pos.asLong(),
+            dev.understudy.data.Custody.NO_POS, moving);
         for (int i = 0; i < slots.size(); i++) chest.setItem(i, p.getInventory().removeItemNoUpdate(slots.get(i)));
         if (bed != null) {
             var state = level.getBlockState(bed);
@@ -282,6 +288,9 @@ final class LostProperty {
         ChestBlockEntity next = create(level, site, owner);
         if (next == null)
             return false;
+        List<ItemStack> moving = new ArrayList<>();
+        for (int i = 0; i < chest.getContainerSize(); i++) moving.add(chest.getItem(i).copy());
+        Safekeeping.before(d, owner, "relocation", level, site.pos.asLong(), pos.asLong(), moving);
         for (int i = 0; i < chest.getContainerSize(); i++) next.setItem(i, chest.removeItemNoUpdate(i));
         chest.setChanged();
         next.setChanged();
@@ -378,6 +387,12 @@ final class LostProperty {
                     ServerLevel level = world(l);
                 BlockPos pos = BlockPos.of(l.chest);
                 var chest = level != null && level.hasChunkAt(pos) ? marked(level, pos, p.getUUID()) : null;
+                    if (chest != null && l.contents.equals(contents(world(l), chest))) {
+                        List<ItemStack> moving = new ArrayList<>();
+                        for (int i = 0; i < chest.getContainerSize(); i++) moving.add(chest.getItem(i).copy());
+                        Safekeeping.before(d, p.getUUID(), "return", level, dev.understudy.data.Custody.NO_POS,
+                            pos.asLong(), moving);
+                    }
                     if (chest != null && l.contents.equals(contents(world(l), chest)))
                         for (int i = 0; i < chest.getContainerSize(); i++) {
                             ItemStack stack = chest.getItem(i);

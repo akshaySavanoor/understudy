@@ -294,9 +294,9 @@ public final class Unmasking {
         Stagecraft.soundFor(p, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, p.position(),
                 bpm >= 110 ? 1.0F : 0.7F, bpm >= 110 ? 1.2F : 1.0F);
         int pressure = darkPressure(director.ticks());
-        p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 60 + 20 * pressure, 0, false, false));
-        if (pressure >= 2) p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 25, 0, false, false));
-        if (bpm >= 100) p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 3, 0, false, false));
+        ModEffects.give(p, new MobEffectInstance(MobEffects.DARKNESS, 60 + 20 * pressure, 0, false, false));
+        if (pressure >= 2) ModEffects.give(p, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 25, 0, false, false));
+        if (bpm >= 100) ModEffects.give(p, new MobEffectInstance(MobEffects.BLINDNESS, 3, 0, false, false));
         if (director.ticks() % 100 < gap) refreshLights(p);
         List<BlockPos> lights = lightsNear.getOrDefault(p.getUUID(), List.of());
         if (!lights.isEmpty()) {
@@ -434,7 +434,7 @@ public final class Unmasking {
             nextAttack = now + 24;
             e.swing(InteractionHand.MAIN_HAND);
             if (director.danger() == Danger.OFF) {
-                target.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 24, 0, false, false));
+                ModEffects.give(target, new MobEffectInstance(MobEffects.BLINDNESS, 24, 0, false, false));
                 panicUntil.put(target.getUUID(), now + 40);
                 nextBeat.put(target.getUUID(), now);
             } else e.doHurtTarget(target);
@@ -545,7 +545,7 @@ public final class Unmasking {
     /** The light on a real friend: they're blinded, and it changes faces on the next dark beat. */
     void onWrongSpotlight(ServerPlayer accuser, ServerPlayer accused) {
         if (!participants.contains(accuser.getUUID()) || !participants.contains(accused.getUUID())) return;
-        accused.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false));
+        ModEffects.give(accused, new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false));
         swapPending = true;
         accuser.displayClientMessage(Component.literal("That was the real " + accused.getGameProfile().getName() + ".")
                 .withStyle(ChatFormatting.DARK_RED), true);
@@ -629,8 +629,8 @@ public final class Unmasking {
             p.getFoodData().setFoodLevel(Math.min(p.getFoodData().getFoodLevel(), 14));
             p.clearFire();
         }
-        p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 80, 0, false, false));
-        p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 80, 1, false, false));
+        ModEffects.give(p, new MobEffectInstance(MobEffects.BLINDNESS, 80, 0, false, false));
+        ModEffects.give(p, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 80, 1, false, false));
         Stagecraft.soundFor(p, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, p.position(), 1.0F, 0.6F);
 
         BlockPos from = p.blockPosition();
@@ -683,6 +683,14 @@ public final class Unmasking {
     private void packInto(ServerPlayer p, BlockPos at) {
         if (!(level.getBlockEntity(at) instanceof ChestBlockEntity chest)) return;
         Inventory inv = p.getInventory();
+        List<ItemStack> moving = new ArrayList<>();
+        int room = chest.getContainerSize();
+        for (int i = 0; i < inv.getContainerSize() && moving.size() < room; i++) {
+            if (!inv.getItem(i).isEmpty()) moving.add(inv.getItem(i).copy());
+        }
+        // Written to disk before anything moves, so a crash mid-blackout can't lose it.
+        Safekeeping.before(director, p.getUUID(), "blackout", level, at.asLong(), dev.understudy.data.Custody.NO_POS,
+                moving);
         int slot = 0;
         for (int i = 0; i < inv.getContainerSize() && slot < chest.getContainerSize(); i++) {
             ItemStack s = inv.getItem(i);

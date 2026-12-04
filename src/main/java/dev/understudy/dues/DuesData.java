@@ -11,12 +11,21 @@ public final class DuesData {
     final Map<UUID, Ledger> players = new HashMap<>();
     final Map<UUID, Long> victims = new HashMap<>();
     long dawn, lastWorldDay = Long.MIN_VALUE;
+    /** Lava and magma Dues placed ("dim|pos|lava" or "dim|pos|magma"), turned back if danger goes to off. */
+    final Deque<String> placed = new ArrayDeque<>();
+    static final int MAX_PLACED = 256;
+    void place(String dim, long pos, String kind) {
+        placed.addLast(dim + "|" + pos + "|" + kind);
+        while (placed.size() > MAX_PLACED) placed.removeFirst();
+    }
     static final class Ledger {
         TaskGenerator.Memory memory = new TaskGenerator.Memory();
         TaskGenerator.Task task;
         double debt;
         int progress, run, streak, minuteTicks, buildSamples, samples;
         long issued, lastCalled = -1;
+        /** Game time the current task (or its reroll) began: only brews after it count. */
+        long taskStartedAt;
         long partnerOfflineSince;
         boolean freeSwapOffered;
         long presentAtDawn = -1;
@@ -57,6 +66,9 @@ public final class DuesData {
         victims.forEach((id, day) -> reserved.putLong(id.toString(), day));
         tag.put("players", entries);
         tag.put("victims", reserved);
+        ListTag placedTags = new ListTag();
+        placed.forEach(e -> placedTags.add(StringTag.valueOf(e)));
+        tag.put("placed", placedTags);
         return tag;
     }
 
@@ -76,6 +88,7 @@ public final class DuesData {
             data.players.put(UUID.fromString(id), p);
         }
         for (String id : reserved.getAllKeys()) data.victims.put(UUID.fromString(id), reserved.getLong(id));
+        for (Tag e : tag.getList("placed", Tag.TAG_STRING)) data.placed.addLast(e.getAsString());
         return data;
     }
 }

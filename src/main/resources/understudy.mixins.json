@@ -11,7 +11,7 @@
     "DuesBreedMixin",
     "DuesTameMixin",
     "DuesInteractMixin",
-    "DuesBrewMixin",
+    "DuesBrewMixin", "DuesBrewStandMixin",
     "DuesMapMixin"],
   "injectors": { "defaultRequire": 1 }
 }

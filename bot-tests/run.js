@@ -812,7 +812,7 @@ function alexUuid() {
     const hex = bytes.toString('hex');
     return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
 }
-async function duesFixture(ledger) {
+async function duesFixture(ledger, extra = {}) {
     await S.cmd('gamerule doDaylightCycle false');
     await S.cmd('time set 1000');
     const id = alexUuid();
@@ -827,8 +827,10 @@ async function duesFixture(ledger) {
     world.dues = nbt.comp({
         enabled: nbt.byte(1), betrayal: nbt.byte(0), dawn: nbt.long(10n), worldDay: nbt.long(0n),
         players: nbt.comp({ [id]: nbt.comp({ ledger: nbt.string(JSON.stringify(ledger)), history: nbt.list(nbt.string([])) }) }),
-        victims: nbt.comp({})
+        victims: nbt.comp({}),
+        ...(extra.placed ? { placed: nbt.list(nbt.string(extra.placed)) } : {})
     });
+    if (extra.danger) world.danger = nbt.string(extra.danger);
     fs.writeFileSync(savedData,zlib.gzipSync(nbt.writeUncompressed(root)));
     S = new Server(JAR);
     await S.start(false);
@@ -836,8 +838,11 @@ async function duesFixture(ledger) {
     await A.join(); await B.join();
     await S.cmd('time set 1000');
     await S.cmd('gamerule doDaylightCycle false');
-    await S.cmd('understudy danger off');
+    if (!extra.danger) await S.cmd('understudy danger off');
     await S.cmd('clear Alex');
+}
+function readSaved() {
+    return nbt.simplify(nbt.parseUncompressed(zlib.gunzipSync(fs.readFileSync(savedData))));
 }
 async function savedLedger() {
     await S.cmd('save-all flush', 1100);
@@ -939,6 +944,117 @@ test('v08:dues-night (Sam alone skips at 100% after Alex loses a bed and Dues is
     return '100% gamerule, two online players, one actual sleeper; daylight advanced.';
 });
 
+test('qa:custody-crash (server killed mid-move: the named pick comes back)', async () => {
+    await duesFixture({debt:78});
+    await tp(A,500.5,-60,0.5);
+    await S.cmd('setblock 501 -60 0 chest');
+    await S.cmd('give Alex diamond_pickaxe[minecraft:damage=23,minecraft:custom_name=\'{"text":"Crash pick"}\']');
+    await sleep(400);
+    const t = A.mark();
+    for (let i=0;i<20 && !A.chatSince(t).some(s => /Lost property took/.test(s));i++) {
+        const chest = await A.bot.openContainer(A.bot.blockAt(new Vec3(501,-60,0)));
+        chest.close(); await sleep(200);
+    }
+    check(A.chatSince(t).some(s => /Lost property took/.test(s)), 'no lost-property take landed');
+    // No save-all: the only thing on disk is what the mod wrote before moving the pick.
+    const records = readSaved().data.custody || [];
+    const rec = records.find(r => r.kind === 'lost-property');
+    const json = v => JSON.stringify(v, (k, x) => typeof x === 'bigint' ? x.toString() : x);
+    check(rec && /Crash pick/.test(json(rec.items)), 'no custody record on disk before the move: '+json(records));
+    const at = unpackPos(rec.dest);
+    // Keep the chest's chunk in memory so it can't be written before the crash: the worst case.
+    await S.cmd(`forceload add ${at.x} ${at.z}`, 300);
+    A.quit();                    // Alex's player file is saved now, without the pick
+    B.quit();
+    await sleep(1500);
+    S.proc.kill('SIGKILL');
+    await S.exited;
+    S = new Server(JAR);
+    await S.start(false);
+    A = new Bot('Alex');
+    await A.join();
+    B = new Bot('Sam');
+    await B.join();
+    await sleep(2500);
+    const inv = await S.cmd('data get entity Alex Inventory');
+    await tp(A, at.x+0.5, -59, at.z+0.5);
+    await sleep(800);
+    const chest = await S.cmd(`data get block ${at.x} ${at.y} ${at.z} Items`);
+    const inChest = /Crash pick/.test(chest), onAlex = /Crash pick/.test(inv) && /23/.test(inv);
+    check(inChest || onAlex, 'the pick is gone after the crash. inventory: '+inv+' chest: '+chest);
+    const left = (readSaved().data.custody || []).filter(r => r.kind === 'lost-property');
+    await S.cmd('forceload remove all');
+    return onAlex && !inChest ? 'The chest chunk never reached disk; on rejoin the named, damaged pick was given back to Alex.'
+        : inChest && !onAlex ? 'The chest reached disk with the pick; nothing to give back (no duplicate).'
+        : 'The pick is both in the chest and on Alex (a duplicate, by design).'
+        + (left.length ? ' Records left: '+left.length : '');
+});
+// Mineflayer can't decode potion items in a brewing stand's window, so open it and shift-click with raw packets.
+async function shiftTakeFromStand(bot, pos, slots) {
+    const t = bot.mark();
+    await bot.bot.lookAt(pos.offset(0.5, 0.5, 0.5));
+    bot.bot.activateBlock(bot.bot.blockAt(pos)).catch(() => {});
+    check(await bot.waitUntil(() => bot.since(t, 'open_window').length > 0, 5000), 'the stand never opened');
+    const windowId = bot.since(t, 'open_window')[0].data.windowId;
+    await sleep(300);
+    for (const slot of slots) {
+        bot.bot._client.write('window_click', { windowId, stateId: 0, slot, mouseButton: 0, mode: 1, changedSlots: [],
+            cursorItem: { itemCount: 0 } });
+        await sleep(250);
+    }
+    bot.bot._client.write('close_window', { windowId });
+    await sleep(300);
+}
+test('qa:brew-provenance (a gifted potion taken from a stand does not count)', async () => {
+    const task = { action:'brew', target:'minecraft:awkward', label:'Brew {n} awkward potion', dimension:'minecraft:overworld',
+        place:0, amount:2, twist:'ANY' };
+    await duesFixture({task, issued:10});
+    await tp(A,600.5,-60,0.5);
+    const potion = p => `{id:"minecraft:potion",count:1,components:{"minecraft:potion_contents":{potion:"minecraft:${p}"}}}`;
+    // A finished potion put into a stand from outside: vanilla's "brewed" trigger fires when it's taken out.
+    const placed = await S.cmd(`setblock 602 -60 0 brewing_stand{Items:[${potion('awkward').replace('{','{Slot:0b,')}]}`);
+    check(/Changed the block/.test(placed), 'could not place the stand: '+placed);
+    await shiftTakeFromStand(A, new Vec3(602,-60,0), [0]);
+    const took = await S.cmd('data get entity Alex Inventory');
+    check(/awkward/.test(took), 'could not take the potion out of the stand: '+took);
+    const before = await cue('dues Alex');
+    check(/0\/2/.test(before), 'a potion that was never brewed counted: '+before);
+    // A real brew with Alex at the stand.
+    await S.cmd(`setblock 604 -60 0 brewing_stand{Items:[${potion('water').replace('{','{Slot:0b,')},${potion('water').replace('{','{Slot:1b,')},{Slot:3b,id:"minecraft:nether_wart",count:1},{Slot:4b,id:"minecraft:blaze_powder",count:1}]}`);
+    await tp(A,603.5,-60,0.5);
+    await S.cmd('tick sprint 420', 2500);
+    let brewed = '';
+    for (let i=0;i<20 && !/awkward/.test(brewed);i++) { await sleep(500); brewed = await S.cmd('data get block 604 -60 0 Items[0]',200); }
+    check(/awkward/.test(brewed), 'the stand never finished brewing: '+brewed);
+    await shiftTakeFromStand(A, new Vec3(604,-60,0), [0, 1]);
+    const after = await cue('dues Alex');
+    check(/No open task/.test(after), 'two brewed potions did not finish the task: '+after);
+    return 'The gifted awkward potion left progress at 0/2; two awkward potions brewed with Alex at the stand paid the task.';
+});
+test('qa:danger-off-reverts (Dues lava and magma turn back; a player\'s lava stays)', async () => {
+    // BlockPos.asLong is signed: rebuild it as a signed 64-bit value.
+    const posLong = (x,y,z) => BigInt.asIntN(64, ((BigInt(x) & 0x3FFFFFFn) << 38n) | ((BigInt(z) & 0x3FFFFFFn) << 12n) | (BigInt(y) & 0xFFFn)).toString();
+    await S.cmd('setblock 700 -61 0 lava');
+    await S.cmd('setblock 702 -61 0 magma_block');
+    await S.cmd('setblock 704 -61 0 lava');
+    await duesFixture({}, { danger:'lethal', placed:[
+        `minecraft:overworld|${posLong(700,-61,0)}|lava`, `minecraft:overworld|${posLong(702,-61,0)}|magma`] });
+    await tp(A,702.5,-60,3.5);
+    await sleep(1000);
+    check(/passed/i.test(await S.cmd('execute if block 700 -61 0 lava')), 'fixture lava missing (danger was already off?)');
+    await cue('danger off', 300);
+    await sleep(5600);
+    const water = await S.cmd('execute if block 700 -61 0 water');
+    const dirt = await S.cmd('execute if block 702 -61 0 dirt');
+    const kept = await S.cmd('execute if block 704 -61 0 lava');
+    await cue('danger lethal');
+    await S.cmd('effect clear Alex');
+    for (const x of [700,702,704]) await S.cmd(`setblock ${x} -61 0 grass_block`);
+    check(/passed/i.test(water), 'Dues lava was not turned back into water: '+water);
+    check(/passed/i.test(dirt), 'Dues magma was not turned back into dirt: '+dirt);
+    check(/passed/i.test(kept), 'a player\'s lava was touched: '+kept);
+    return 'Danger off turned Dues lava into water and magma into dirt, and left a player\'s lava alone.';
+});
 test('qa:kill-switch (restore private lights and cancel a queued collapse)', async () => {
     await cue('cue end');
     await cue('danger hurts');

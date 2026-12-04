@@ -477,6 +477,13 @@ Stand-Ins are checked every 30 seconds. Everything that happens to one player is
 
 `lethal` acts as `hurts` when the server has PvP off, and everything is `off` on Peaceful.
 
+Switching to `off` mid-game takes effect at once. The mod's poison, hunger, blindness and slowness come off everyone
+online, and any lava or magma that Dues placed turns back into water and dirt (where it's still there). Effects from
+anything else, and lava a player placed, are left alone.
+
+If the server crashes while the mod is moving someone's things into a chest, nothing is lost. The move is written
+down first, and anything that ended up nowhere is given back the next time that player joins.
+
 - Use `creator` for filming and testing, and `subtle` for a long series where it should feel rare.
 - For YouTube: slow creepy episodes, and the Unmasking as the episode everyone remembers.
 

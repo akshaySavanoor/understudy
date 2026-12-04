@@ -212,7 +212,8 @@ s.append(table([
      '<b>creator</b> (fast, for testing and filming).', 'Use creator while testing. Put it back to standard after.'),
     ('/understudy danger <level>', '<b>off</b> = creepy only, nothing hurts. <b>hurts</b> = traps and the Unmasking can hurt '
      'but never kill (default). <b>lethal</b> = traps can kill once you\'ve lived through an Unmasking.', 'Traps and lures only '
-     'work with hurts or lethal.'),
+     'work with hurts or lethal. Switching to off mid-game takes the mod\'s harmful effects off at once and turns Dues lava '
+     'and magma back.'),
     ('/understudy dread [player]', 'Shows each player\'s hidden fear level (0-100) and what the mod plans next.', 'Only you '
      'see it.'),
     ('/understudy season', 'Shows the story so far: stage, minutes played, Unmaskings survived and lost, danger and '

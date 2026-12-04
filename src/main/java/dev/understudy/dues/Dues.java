@@ -31,6 +31,8 @@ public final class Dues {
     private final Consequences effects;
     private final Random rng = new Random();
     private final Map<UUID, ServerBossEvent> bars = new HashMap<>();
+    /** What each brewing stand really brewed, and for whom. Not saved: a restart forgets unclaimed brews. */
+    private final BrewLedger brews = new BrewLedger();
 
     public Dues(Director director) {
         d = director;
@@ -129,6 +131,7 @@ public final class Dues {
         l.memory.remember(task, data.dawn);
         l.rerolled = reroll;
         l.progress = 0;
+        l.taskStartedAt = d.server().overworld().getGameTime();
         l.slept = false;
         l.mapId = -1;
         l.squares.clear();
@@ -327,6 +330,15 @@ public final class Dues {
         if (bar != null)
             bar.removeAllPlayers();
     }
+    /** Where their lost property is right now, or null. */
+    public GlobalPos lostPropertyChest(UUID id) {
+        Ledger l = data.players.get(id);
+        if (l == null || l.chestDim.isEmpty()) return null;
+        return GlobalPos.of(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION,
+                net.minecraft.resources.ResourceLocation.parse(l.chestDim)), BlockPos.of(l.chest));
+    }
+    /** Danger is off: undo Dues' lava and magma where it's still there. */
+    public int revertPlaced() { return effects.revertPlaced(); }
     public void joined(ServerPlayer p) { rememberPartnerPresence(p, true); }
 
     private void rememberPartnerPresence(ServerPlayer p, boolean online) {
@@ -400,6 +412,19 @@ public final class Dues {
     }
     public void animal(ServerPlayer p, String action, Entity e) {
         event(p, action, DuesContext.id(e.getType()), 1);
+    }
+    /** A stand finished brewing; {@code brewers} were within 8 blocks of it. */
+    public void standBrewed(ServerLevel level, BlockPos pos, List<UUID> brewers, List<String> potions) {
+        brews.brewed(BrewLedger.key(level.dimension().location().toString(), pos.asLong()),
+            d.server().overworld().getGameTime(), brewers, potions);
+    }
+    /** A potion came out of a stand's output slot. Counts only if that stand brewed it for them after the task began. */
+    public void potionTaken(ServerPlayer p, BlockPos stand, String potion) {
+        long brewedAt = brews.take(BrewLedger.key(p.level().dimension().location().toString(), stand.asLong()),
+            p.getUUID(), potion);
+        Ledger l = data.players.get(p.getUUID());
+        if (brewedAt >= 0 && l != null && brewedAt >= l.taskStartedAt)
+            event(p, "brew", potion, 1);
     }
     public void event(ServerPlayer p, String action, String target, int amount) {
         Ledger l = data.players.get(p.getUUID());

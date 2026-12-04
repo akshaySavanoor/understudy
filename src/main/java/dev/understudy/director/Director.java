@@ -79,6 +79,8 @@ public class Director {
     private final RandomSource random = RandomSource.create();
     private final List<Scheduled> scheduled = new ArrayList<>();
     private long ticks;
+    /** The danger in effect last tick, to notice it turning off. */
+    @Nullable private Danger lastDanger;
     @Nullable private Performance show;
     private final Illusions illusions = new Illusions();
     private final SplitCast splitCast = new SplitCast(this);
@@ -242,6 +244,8 @@ public class Director {
             if (data.season.playTicks % 1200 == 0) data.setDirty();
         }
         runScheduled();
+        if (ticks % 200 == 0) Safekeeping.tick(this);
+        calmIfOff();
         dues.tick(ticks);
         if (!running()) return;
         if (ticks % 20 == 0 && server.overworld().isNight()) {
@@ -273,6 +277,24 @@ public class Director {
         if (show == null) tension.tick();
     }
 
+    /**
+     * Danger off means no harm from the mod, starting now: when it turns off (by command, or peaceful difficulty), the
+     * mod's poison, hunger, blindness and slowness come off, and Dues' lava and magma turn back (retried every 5 s
+     * while those chunks are unloaded).
+     */
+    private void calmIfOff() {
+        Danger now = danger();
+        if (now == Danger.OFF && lastDanger != Danger.OFF && lastDanger != null) {
+            int cleared = ModEffects.clear(server);
+            if (cleared > 0) programme.log("Danger off: took back " + cleared + " effect(s)");
+        }
+        if (now == Danger.OFF && ticks % 100 == 0) {
+            int reverted = dues.revertPlaced();
+            if (reverted > 0) programme.log("Danger off: turned back " + reverted + " Dues block(s)");
+        }
+        lastDanger = now;
+    }
+
     public void setEnabled(boolean enabled) {
         if (data.enabled == enabled) return;
         data.enabled = enabled;
@@ -301,6 +323,9 @@ public class Director {
     public void shutdown() {
         stopEverything(SERVER_STOPPING);
         scheduled.clear();
+        // A clean stop saves players and chunks together, so this run's moves are settled.
+        data.custody.settleRun();
+        data.setDirty();
     }
 
     void schedule(int delayTicks, Runnable task) {
@@ -336,6 +361,12 @@ public class Director {
 
     public void onPlayerJoined(ServerPlayer player) {
         dues.joined(player);
+        // Moves a crash interrupted: give back anything that ended up nowhere.
+        UUID joinedId = player.getUUID();
+        scheduleCleanup(10, () -> {
+            ServerPlayer p = server.getPlayerList().getPlayer(joinedId);
+            if (p != null) Safekeeping.reconcile(this, p, dues.lostPropertyChest(joinedId));
+        });
         // Xaero's minimap reads this code: no entity radar, no cave mode. The rest of the line is all anyone sees.
         if (data.fairPlay) player.sendSystemMessage(Component.literal("\u00a7f\u00a7a\u00a7i\u00a7r\u00a7x\u00a7a\u00a7e\u00a7r\u00a7o\u00a78\u00a7oThe theatre is open."));
         programme.onJoin(player);

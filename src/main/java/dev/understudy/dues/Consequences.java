@@ -103,15 +103,19 @@ final class Consequences {
                 return false;
             if (!level.setBlockAndUpdate(at, Blocks.LAVA.defaultBlockState()))
                 return false;
+            d.data().dues.place(level.dimension().location().toString(), at.asLong(), "lava");
+            d.data().setDirty();
             return tell(p, "The water hissed. Your bucket poured lava into the hollow.");
         }
         if (trigger == Trigger.PLACE && stage >= 2 && safe && lethal && level.getBlockState(at).is(Blocks.DIRT)) {
             level.setBlockAndUpdate(at, Blocks.MAGMA_BLOCK.defaultBlockState());
+            d.data().dues.place(level.dimension().location().toString(), at.asLong(), "magma");
+            d.data().setDirty();
             return tell(p, "The dirt you placed cracked into hot magma.");
         }
         if (trigger == Trigger.FOOD || trigger == Trigger.DRINK) {
             if (hurt)
-                p.addEffect(
+                ModEffects.give(p,
                     new MobEffectInstance(item.is(ItemTags.FISHES) ? MobEffects.POISON : MobEffects.HUNGER, 80, 0));
             return tell(p,
                 item.is(ItemTags.FISHES) ? "Your fish tasted of pufferfish venom."
@@ -171,6 +175,41 @@ final class Consequences {
             return tell(p, "Something heard what you owe. You hear it drawing closer.");
         }
         return false;
+    }
+    /**
+     * Danger is off: turn the lava and magma Dues placed back into the water the player poured and the dirt they
+     * placed. Only blocks that are still exactly what Dues made: a lava source (not lava that flowed from it), and
+     * magma. Unloaded spots wait for a later pass.
+     */
+    int revertPlaced() {
+        var placed = d.data().dues.placed;
+        if (placed.isEmpty()) return 0;
+        int reverted = 0;
+        for (var it = placed.iterator(); it.hasNext(); ) {
+            String[] e = it.next().split("\\|");
+            ServerLevel level = e.length == 3 ? d.server().getLevel(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION, net.minecraft.resources.ResourceLocation.parse(e[0])))
+                : null;
+            if (level == null) {
+                it.remove();
+                continue;
+            }
+            BlockPos at = BlockPos.of(Long.parseLong(e[1]));
+            if (!level.hasChunkAt(at))
+                continue;
+            var state = level.getBlockState(at);
+            if (e[2].equals("lava") && state.is(Blocks.LAVA) && state.getFluidState().isSource()) {
+                level.setBlockAndUpdate(at, level.dimensionType().ultraWarm() ? Blocks.AIR.defaultBlockState()
+                                                                               : Blocks.WATER.defaultBlockState());
+                reverted++;
+            } else if (e[2].equals("magma") && state.is(Blocks.MAGMA_BLOCK)) {
+                level.setBlockAndUpdate(at, Blocks.DIRT.defaultBlockState());
+                reverted++;
+            }
+            it.remove();
+        }
+        d.data().setDirty();
+        return reverted;
     }
     private boolean basin(ServerLevel level, BlockPos p) {
         for (Direction side : Direction.values())
