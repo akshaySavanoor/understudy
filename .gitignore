@@ -8,3 +8,8 @@ bin/
 .vscode/
 .DS_Store
 logs/
+
+# bot test harness
+bot-tests/node_modules/
+bot-tests/server/
+bot-tests/out/

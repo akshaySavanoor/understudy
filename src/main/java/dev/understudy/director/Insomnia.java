@@ -138,11 +138,15 @@ final class Insomnia {
         if (!p.level().isNight() && !p.level().isThundering()) return null;
         if (p.position().distanceTo(Vec3.atBottomCenterOf(head)) > 3.5) return null;
         long night = night();
-        Sleepless s = sleepless.get(p.getUUID());
-        if (s != null && s.night() == night) return refuse(p, head, s.how());
-
+        // A stage-manager cue always wins, even on a night that already refused them.
         Kind kind = armed.remove(p.getUUID());
-        if (kind == null) kind = roll(p, night);
+        if (kind == null) {
+            Sleepless s = sleepless.get(p.getUUID());
+            if (s != null && s.night() == night) return refuse(p, head, s.how());
+            kind = roll(p, night);
+        } else {
+            sleepless.remove(p.getUUID());
+        }
         if (kind == null) return null;
         decided.put(p.getUUID(), night);
         switch (kind) {
@@ -347,8 +351,8 @@ final class Insomnia {
             if (m.id.equals(owner.getUUID()) || !m.isCast()) continue;
             for (CastMember.BuildSite site : m.buildSites) {
                 if (!site.dimension().equals(dim)) continue;
-                BlockPos c = Mischief.findContainer(level, site.pos(), 10, false, random);
-                if (c != null && hasRoom(level, c)) {
+                BlockPos c = Mischief.findContainer(level, site.pos(), 10, false, random, at -> hasRoom(level, at));
+                if (c != null) {
                     chestPos = c;
                     into = m.name + "'s chest";
                     break;
@@ -357,8 +361,9 @@ final class Insomnia {
             if (chestPos != null) break;
         }
         if (chestPos == null) {
-            BlockPos c = Mischief.findContainer(level, head, 24, false, random);
-            if (c != null && !c.closerThan(head, 6) && hasRoom(level, c)) {
+            // Not the chest right beside the bed: it has to be somewhere they'd have to go looking.
+            BlockPos c = Mischief.findContainer(level, head, 24, false, random, at -> !at.closerThan(head, 6) && hasRoom(level, at));
+            if (c != null) {
                 chestPos = c;
                 into = "a chest " + (int) Math.sqrt(c.distSqr(head)) + " blocks away";
             }

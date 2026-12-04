@@ -191,6 +191,14 @@ public final class Traps {
 
     /** Cracks spread for under a second (time to jump away), then the floor goes. */
     private void execute(ServerLevel level, Plan plan, ServerPlayer target, boolean lethal) {
+        execute(level, plan, target, lethal, false);
+    }
+
+    /**
+     * Cracks, then breaks the plan's floor. With {@code follow}, the floor under wherever the target stands when it
+     * breaks goes too: someone still walking up to the bait doesn't get a hole behind them.
+     */
+    private void execute(ServerLevel level, Plan plan, ServerPlayer target, boolean lethal, boolean follow) {
         int breakerBase = -100_000 - random.nextInt(100_000);
         List<BlockPos> blocks = plan.toBreak();
         for (int stage = 0; stage < 3; stage++) {
@@ -206,6 +214,14 @@ public final class Traps {
                 BlockPos pos = blocks.get(i);
                 level.destroyBlockProgress(breakerBase - i, pos, -1);
                 if (Stagecraft.isNatural(level.getBlockState(pos))) level.destroyBlock(pos, false);
+            }
+            if (follow && !target.isRemoved() && target.level() == level) {
+                Plan now = planCollapse(level, floorUnder(target), lethal, true);
+                if (now != null) {
+                    for (BlockPos pos : now.toBreak()) {
+                        if (Stagecraft.isNatural(level.getBlockState(pos))) level.destroyBlock(pos, false);
+                    }
+                }
             }
             level.playSound(null, blocks.get(0), SoundEvents.DEEPSLATE_BREAK, SoundSource.BLOCKS, 1.4F, 0.5F);
             victims.put(id, new Victim(director.ticks() + FALL_PROTECTION_TICKS, lethal));
@@ -286,13 +302,24 @@ public final class Traps {
         BlockPos feet = target.blockPosition();
         if (target.onGround() && feet.getY() == b.stand.getY() && Math.abs(feet.getX() - b.stand.getX()) <= 1
                 && Math.abs(feet.getZ() - b.stand.getZ()) <= 1) {
-            Plan plan = planCollapse(b.level, floorUnder(target), b.lethal, true);
-            if (plan == null) plan = planCollapse(b.level, List.of(b.stand.below()), b.lethal, true);
-            if (plan != null) {
-                execute(b.level, plan, target, b.lethal);
-                endBait(target, "reached for diamonds that weren't there, and the floor gave way");
-            }
+            spring(b, target, "reached for diamonds that weren't there, and the floor gave way");
         }
+    }
+
+    /** They started mining the fake diamonds: the floor goes right under them, wherever they stand. */
+    void onTouchBlock(ServerPlayer player, BlockPos pos) {
+        Bait b = bait;
+        if (b != null && b.targetId.equals(player.getUUID()) && b.wall.equals(pos) && player.level() == b.level) {
+            spring(b, player, "started mining diamonds that weren't there, and the floor gave way");
+        }
+    }
+
+    private void spring(Bait b, ServerPlayer target, String outcome) {
+        Plan plan = planCollapse(b.level, floorUnder(target), b.lethal, true);
+        if (plan == null) plan = planCollapse(b.level, List.of(b.stand.below()), b.lethal, true);
+        if (plan == null) return;
+        execute(b.level, plan, target, b.lethal, true);
+        endBait(target, outcome);
     }
 
     private void endBait(@Nullable ServerPlayer target, String outcome) {

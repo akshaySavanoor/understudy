@@ -971,7 +971,14 @@ public class Director {
     void sendFakeChat(ServerPlayer target, CastMember member, String text) {
         if (ServerPlayNetworking.canSend(target, FakeChatPayload.TYPE)) {
             ServerPlayNetworking.send(target, new FakeChatPayload(member.id, member.name, text));
+        } else {
+            // No Understudy in their game (only Simple Voice Chat, or vanilla): a plain line that looks like chat.
+            target.sendSystemMessage(plainChat(member, text));
         }
+    }
+
+    private static Component plainChat(CastMember member, String text) {
+        return Component.literal("<" + member.name + "> " + text);
     }
 
     /** A chat line "from" a cast member that everyone receives. */
@@ -979,6 +986,7 @@ public class Director {
         FakeChatPayload payload = new FakeChatPayload(member.id, member.name, text);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (ServerPlayNetworking.canSend(p, FakeChatPayload.TYPE)) ServerPlayNetworking.send(p, payload);
+            else p.sendSystemMessage(plainChat(member, text));
         }
     }
 
@@ -1076,13 +1084,14 @@ public class Director {
         return tension.describe(player);
     }
 
-    /** Fabric's sleep check. @return a reason they can't sleep, or null to let vanilla decide */
-    @Nullable
     /** A player hit or clicked a block: per-viewer fake blocks dissolve when touched. */
     public void onTouchBlock(ServerPlayer player, BlockPos pos) {
         splitCast.onTouchBlock(player, pos);
+        traps.onTouchBlock(player, pos);
     }
 
+    /** Fabric's sleep check. @return a reason they can't sleep, or null to let vanilla decide */
+    @Nullable
     public net.minecraft.world.entity.player.Player.BedSleepingProblem allowSleep(ServerPlayer player, BlockPos head) {
         if (!running()) return null;
         return insomnia.allowSleep(player, head);
@@ -1103,6 +1112,7 @@ public class Director {
         FakeChatPayload payload = new FakeChatPayload(s.member.id, s.member.name, text);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (ServerPlayNetworking.canSend(p, FakeChatPayload.TYPE)) ServerPlayNetworking.send(p, payload);
+            else p.sendSystemMessage(plainChat(s.member, text));
         }
         s.said.add(text);
     }

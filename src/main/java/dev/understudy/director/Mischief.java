@@ -49,14 +49,15 @@ final class Mischief {
         }
         if (into == null) return null;
 
+        final BlockPos target = intoPos;
         List<CastMember> others = new ArrayList<>(data.cast.values());
         others.removeIf(m -> m == framed);
         java.util.Collections.shuffle(others, new java.util.Random(random.nextLong()));
         for (CastMember victim : others) {
             for (CastMember.BuildSite site : victim.buildSites) {
                 if (!site.dimension().equals(dim)) continue;
-                BlockPos fromPos = findContainer(level, site.pos(), random);
-                if (fromPos == null || fromPos.closerThan(intoPos, 16)) continue;
+                BlockPos fromPos = findContainer(level, site.pos(), CHEST_RANGE, false, random, at -> !at.closerThan(target, 16));
+                if (fromPos == null) continue;
                 Container from = (Container) level.getBlockEntity(fromPos);
                 if (from == null) continue;
                 int moved = moveStacks(from, into, 1 + random.nextInt(2), random);
@@ -78,6 +79,13 @@ final class Mischief {
     /** A chest or barrel (or only chests) within {@code range}, in chunks that are already loaded. */
     @Nullable
     static BlockPos findContainer(ServerLevel level, BlockPos around, double range, boolean chestsOnly, RandomSource random) {
+        return findContainer(level, around, range, chestsOnly, random, at -> true);
+    }
+
+    /** As above, but only containers that pass {@code accept} (picked at random among those). */
+    @Nullable
+    static BlockPos findContainer(ServerLevel level, BlockPos around, double range, boolean chestsOnly, RandomSource random,
+                                  java.util.function.Predicate<BlockPos> accept) {
         List<BlockPos> found = new ArrayList<>();
         int r = (int) Math.ceil(range);
         for (int cx = SectionPos.blockToSectionCoord(around.getX() - r); cx <= SectionPos.blockToSectionCoord(around.getX() + r); cx++) {
@@ -86,7 +94,7 @@ final class Mischief {
                 if (chunk == null) continue;
                 for (BlockEntity be : chunk.getBlockEntities().values()) {
                     boolean fits = be instanceof ChestBlockEntity || (!chestsOnly && be instanceof BarrelBlockEntity);
-                    if (fits && be.getBlockPos().closerThan(around, range)) {
+                    if (fits && be.getBlockPos().closerThan(around, range) && accept.test(be.getBlockPos())) {
                         found.add(be.getBlockPos());
                     }
                 }
