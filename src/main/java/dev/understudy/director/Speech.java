@@ -1,6 +1,5 @@
 package dev.understudy.director;
 
-import dev.understudy.UnderstudyMod;
 import dev.understudy.data.CastMember;
 import dev.understudy.speech.ChatLines;
 import dev.understudy.speech.ChatStyle;
@@ -102,7 +101,7 @@ public final class Speech {
 
     /** 0-3: how wrong replays sound right now. */
     public static int storyStage(Director director) {
-        return RoleRules.storyStage(director.stage(), director.data().season.rage, director.huntActive());
+        return RoleRules.storyStage(director.stage(), director.data().season.unmaskings, director.unmaskingActive());
     }
 
     // ---------------------------------------------------------------- chat

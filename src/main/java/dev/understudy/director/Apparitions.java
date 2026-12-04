@@ -310,6 +310,6 @@ final class Apparitions {
         if (outcome.equals("they left") || outcome.equals("cut")) return;
         String what = a.kind == Kind.BEHIND ? "(behind you)" : "(follower)";
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), a.castName == null ? "nobody" : a.castName,
-                List.of(a.viewerName), List.of(), 0, "only " + a.viewerName + " " + what + ": it " + outcome), false);
+                List.of(a.viewerName), List.of(), 0, "only " + a.viewerName + " " + what + ": it " + outcome));
     }
 }

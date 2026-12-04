@@ -30,7 +30,7 @@ final class Dread {
     static final long PEAK_PATIENCE = 20L * 180;
     static final long RETRY = 20L * 10;
 
-    /** How long each phase takes, from the intensity (and shortened by rage). */
+    /** How long each phase takes, from the intensity. */
     record Pacing(long quietTicks, long buildGapTicks, long relaxTicks, double rate) {}
 
     double level;

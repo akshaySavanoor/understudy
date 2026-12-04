@@ -86,7 +86,7 @@ final class Ambience {
             director.schedule(12, () -> step(e, behind, 0.45F));
             String name = target.getGameProfile().getName();
             if (e.steps > 0) director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), "nobody", List.of(name), List.of(), 0,
-                    "only " + name + " (echo): their footsteps followed them " + e.steps + " times"), false);
+                    "only " + name + " (echo): their footsteps followed them " + e.steps + " times"));
             echo = null;
         }
     }

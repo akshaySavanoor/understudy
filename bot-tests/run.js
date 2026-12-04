@@ -606,21 +606,6 @@ test('v07:forgery (a sign or a book in Sam\'s words)', async () => {
     return sign ? `${sign.name} at ${sign.pos}` : 'book placed in a chest (' + out + ')';
 });
 
-test('v07:comedy (a bow, or a dance behind your back)', async () => {
-    await cue('cue end', 300);
-    await tp(A, 0, -60, -80, 180);
-    await tp(B, 0, -60, -70, 180);
-    await sleep(800);
-    const t = A.mark();
-    const out = await cue('cue comedy Alex', 1500);
-    await sleep(1000);
-    const a = moddedSpawns(A, t), b = moddedSpawns(B, t);
-    check(a.length + b.length > 0, 'nothing appeared. Console: ' + out);
-    check(!(a.length && b.length), 'both of them saw it');
-    return a.length ? `bow: Alex saw their own double ${a[0].pos.distanceTo(A.bot.entity.position).toFixed(0)} blocks away; sounds ${JSON.stringify(counts(A.soundsSince(t)))}`
-        : 'dance: Sam saw a second Alex behind Alex; Alex saw nothing';
-});
-
 test('v07:nightfall title card + event log', async () => {
     const t = A.mark();
     await S.cmd('time set ' + (24000 * 7 + 14000), 3000);
@@ -657,44 +642,116 @@ test('director runs by itself (creator intensity, alone in the dark)', async () 
     return `dread over 3 min: ${log.map(l => l.replace(/^.*dread/, 'dread')).join(' -> ')} | bodies ${bodies}, sounds ${sounds}`;
 }, { slow: true });
 
-test('curtain (finale hunt; Spotlight it 3 times)', async () => {
+// ---------------------------------------------------------------- v0.8: the Unmasking
+
+const UNMASK = { x: 100, z: -100 };
+const TORCHES = [[4, 0], [-4, 0], [0, 4], [0, -4], [3, 3]].map(([dx, dz]) => new Vec3(UNMASK.x + dx, -60, UNMASK.z + dz));
+
+function titlesOf(bot, t) { return bot.since(t, 'set_title_text').map(p => JSON.stringify(p.data.text)); }
+
+test('v08:unmasking (heartbeat, flickering lights, expose it, bring it down, lights back)', async () => {
+    await cue('cue end', 500);
+    await S.cmd('time set 18000');
+    for (const tp_ of TORCHES) await S.cmd(`setblock ${tp_.x} ${tp_.y} ${tp_.z} minecraft:torch`, 100);
     await S.cmd('effect give Alex minecraft:resistance 600 4');
     await S.cmd('effect give Sam minecraft:resistance 600 4');
-    await S.cmd('time set 1000');
-    await tp(A, 20, -60, 20);
-    await tp(B, 22, -60, 22);
+    await S.cmd('effect give Alex minecraft:saturation 600 1');
+    await S.cmd('clear Alex');
+    await S.cmd('give Alex minecraft:netherite_sword');
+    await tp(A, UNMASK.x + 0.5, -60, UNMASK.z + 0.5);
+    await tp(B, UNMASK.x + 2.5, -60, UNMASK.z + 1.5);
+    await sleep(1500);
     const t = A.mark();
-    const out = await cue('cue curtain Sam', 2000);
-    const body = await A.waitUntil(() => moddedSpawns(A, t)[0], 20000);
-    check(body, 'no Understudy appeared. Console: ' + out);
-    const titles = () => A.since(t, 'set_title_text').map(p => JSON.stringify(p.data.text));
-    // Walk up to it: it should drop the act ("line?", true form, OFF BOOK) and the Spotlight appears.
-    const ent = () => A.bot.entities[body.id];
-    for (let i = 0; i < 20 && !titles().some(x => /OFF BOOK/.test(x)); i++) {
-        if (ent()) await walk(A, ent().position, 1500); else await sleep(500);
-    }
-    check(titles().some(x => /OFF BOOK/.test(x)), 'never went OFF BOOK. titles: ' + titles());
+    const out = await cue('cue unmasking', 1000);
+    check(/Unmasking begins/.test(out), 'cue failed: ' + out);
+    const titled = await A.waitUntil(() => titlesOf(A, t).some(x => /UNMASKING/.test(x)), 25000);
+    check(titled, 'it never appeared (no title). titles: ' + titlesOf(A, t));
+    const samId = () => (A.bot.players.Sam && A.bot.players.Sam.entity ? A.bot.players.Sam.entity.id : -1);
+    const body = await A.waitUntil(() => moddedSpawns(A, t).find(x => x.id !== samId()), 5000);
+    check(body, 'no clone appeared. Console: ' + out);
+    const sounds = counts(A.soundsSince(t));
+    const beats = Object.entries(sounds).filter(([k]) => /heartbeat/.test(k)).reduce((n, [, v]) => n + v, 0);
+    check(beats >= 8, 'too few heartbeats before it appeared: ' + JSON.stringify(sounds));
+    const effects = A.since(t, 'entity_effect').length;
+    check(effects > 0, 'no darkness pulses');
+    const flicker = A.blocksSince(t).filter(b => TORCHES.some(tp_ => tp_.equals(b.pos)) && b.name === 'air').length;
+    check(flicker > 0, 'the torches never went out on Alex\'s screen');
+    const realTorch = await execIf(`block ${TORCHES[0].x} -60 ${TORCHES[0].z} minecraft:torch`);
+    check(realTorch, 'a real torch was removed from the world');
+
     const { mcData } = require('./lib');
-    const light = await A.waitUntil(() => A.bot.inventory.items().find(i => !mcData.items[i.type] || /spotlight/.test(i.name || '')), 5000);
-    check(light, 'no Spotlight given. items: ' + A.bot.inventory.items().map(i => i.name + '#' + i.type));
-    await A.bot.equip(light, 'hand');
-    let uses = 0;
-    for (let i = 0; i < 60 && !titles().some(x => /CURTAIN/.test(x)); i++) {
-        const e = Object.values(A.bot.entities).find(x => x.id !== A.bot.entity.id && x.position.distanceTo(A.bot.entity.position) < 30
-            && (x.id === body.id || !mcData.entities[x.entityType] || x.name === undefined || x.type === 'other'));
-        if (e) {
-            await A.lookAt(e.position.offset(0, 1.5, 0));
-            A.bot.activateItem();
-            uses++;
-            await sleep(150);
-            A.bot.deactivateItem();
+    const isLight = i => !mcData.items[i.type] || /spotlight/.test(i.name || '');
+    const light = await A.waitUntil(() => A.bot.inventory.items().find(isLight), 5000);
+    check(light, 'no Spotlight given');
+    const sword = A.bot.inventory.items().find(i => i.name === 'netherite_sword');
+    let lights = 0, swings = 0;
+    const done = () => titlesOf(A, t).some(x => /LIGHTS COME BACK/.test(x));
+    for (let i = 0; i < 80 && !done(); i++) {
+        const e = A.bot.entities[body.id];
+        if (!e) { await sleep(500); continue; }
+        if (e.position.distanceTo(A.bot.entity.position) > 3) await walk(A, e.position, 1200);
+        await A.bot.equip(A.bot.inventory.items().find(isLight), 'hand');
+        await A.lookAt(e.position.offset(0, 1.5, 0));
+        A.bot.activateItem(); await sleep(100); A.bot.deactivateItem();
+        lights++;
+        await A.bot.equip(sword, 'hand');
+        for (let k = 0; k < 8 && !done(); k++) {
+            const e2 = A.bot.entities[body.id];
+            if (!e2) break;
+            await A.lookAt(e2.position.offset(0, 1.5, 0));
+            if (e2.position.distanceTo(A.bot.entity.position) <= 3.5) { A.bot.attack(e2); swings++; }
+            else await walk(A, e2.position, 600);
+            await sleep(650);
         }
-        await sleep(800);
+        await sleep(2500);   // Spotlight cooldown
     }
-    const curtain = titles().some(x => /CURTAIN/.test(x));
-    check(curtain, `no CURTAIN after ${uses} Spotlight uses. titles: ${titles().join(' | ')}; alive=${A.bot.health > 0}, gm=${A.bot.game.gameMode}`);
-    return `OFF BOOK -> Spotlight x${uses} -> CURTAIN. titles: ${titles().join(' | ')}`;
-}, { soft: false });
+    check(done(), `never brought down after ${lights} Spotlight uses and ${swings} swings. titles: ${titlesOf(A, t).join(' | ')}`);
+    await sleep(2500);
+    const back = TORCHES.filter(tp_ => A.blockAt(tp_) === 'torch').length;
+    check(back === TORCHES.length, `only ${back}/${TORCHES.length} torches back on Alex's screen`);
+    const season = await cue('season', 500);
+    return `heartbeats ${beats}, effects ${effects}, flickers ${flicker}; Spotlight x${lights}, swings ${swings}; torches back; ${season}`;
+});
+
+test('v08:blackout (no death; wake elsewhere; your things are in one of the chests)', async () => {
+    await cue('cue end', 500);
+    await S.cmd('effect clear Alex');
+    await S.cmd('effect give Sam minecraft:resistance 600 4');
+    await S.cmd('clear Alex');
+    await S.cmd('give Alex minecraft:diamond_sword');
+    await S.cmd('give Alex minecraft:apple 7');
+    await S.cmd('item replace entity Alex armor.head with minecraft:iron_helmet');
+    await tp(A, UNMASK.x + 30.5, -60, UNMASK.z + 0.5);
+    await tp(B, UNMASK.x + 33.5, -60, UNMASK.z + 2.5);
+    await sleep(1500);
+    const start = A.bot.entity.position.clone();
+    const t = A.mark();
+    const out = await cue('cue unmasking', 1000);
+    check(/Unmasking begins/.test(out), 'cue failed: ' + out);
+    await sleep(1500);
+    await S.cmd('damage Alex 200 minecraft:generic', 1500);
+    await sleep(2500);
+    const hp = A.bot.health;
+    const moved = A.bot.entity.position.distanceTo(start);
+    check(hp > 0, 'Alex died');
+    check(hp <= 8, 'Alex wasn\'t left on low health: hp=' + hp);
+    check(moved >= 8, 'Alex woke up where they fell (moved ' + moved.toFixed(1) + ')');
+    const chests = [...new Map(A.blocksSince(t).filter(b => b.name === 'chest').map(b => [b.pos.toString(), b.pos])).values()];
+    check(chests.length >= 1, 'no chests placed');
+    const withItems = [];
+    for (const c of chests) {
+        const d = await S.cmd(`data get block ${c.x} ${c.y} ${c.z} Items`, 300);
+        if (/diamond_sword/.test(d) && /iron_helmet/.test(d) && /apple/.test(d)) withItems.push(c.toString());
+    }
+    const stillCarrying = A.bot.inventory.items().filter(i => /diamond_sword|apple|iron_helmet/.test(i.name)).length;
+    const told = A.chatSince(t).some(c => /one of the chests nearby/.test(c));
+    await cue('cue end', 800);
+    for (const c of chests) await S.cmd(`setblock ${c.x} ${c.y} ${c.z} minecraft:air`, 100);
+    check(withItems.length === 1, `items found in ${withItems.length} chests (of ${chests.length})`);
+    check(stillCarrying === 0, 'Alex still carries ' + stillCarrying + ' of the items');
+    check(told, 'Alex was never told where the items went');
+    return `hp ${hp}, woke ${moved.toFixed(0)} blocks away, ${chests.length} chests, items in ${withItems[0]}`;
+});
 
 // ---------------------------------------------------------------- runner
 

@@ -46,22 +46,21 @@ public final class Programme {
         this.director = director;
     }
 
-    /** Which act the story is in: rehearsals, performances, danger, and the finale when it's due. */
+    /** Which act the story is in: rehearsals, performances, danger, and (after the first Unmasking) act IV. */
     String act() {
-        UnderstudyData data = director.data();
         Season.Stage stage = director.stage();
-        if (stage != Season.Stage.REHEARSAL && data.performancesSinceCurtain >= data.intensity.curtainAfter) return ACTS[3];
+        if (stage == Season.Stage.DANGEROUS && director.data().season.unmaskings > 0) return ACTS[3];
         return ACTS[stage.ordinal()];
     }
 
     /** Once per night, a title card for everyone online. */
     void nightfall(long night) {
         UnderstudyData data = director.data();
-        if (data.lastTitledNight == night || director.huntActive()) return;
+        if (data.lastTitledNight == night || director.unmaskingActive()) return;
         data.lastTitledNight = night;
         data.setDirty();
         String act = act();
-        String sub = "Night " + (night + 1) + (data.season.round > 1 ? "  ·  Round " + data.season.round : "");
+        String sub = "Night " + (night + 1);
         for (ServerPlayer p : director.server().getPlayerList().getPlayers()) {
             p.connection.send(new ClientboundSetTitlesAnimationPacket(30, 70, 30));
             p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal(sub).withStyle(ChatFormatting.GRAY)));

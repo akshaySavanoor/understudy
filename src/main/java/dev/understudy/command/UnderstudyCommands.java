@@ -2,7 +2,6 @@ package dev.understudy.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -25,6 +24,7 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static net.minecraft.commands.Commands.argument;
@@ -60,10 +60,7 @@ public final class UnderstudyCommands {
                                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(
                                                         Arrays.stream(SplitCast.Kind.values()).map(SplitCast.Kind::id), b))
                                                 .executes(c -> cueScene(c, StringArgumentType.getString(c, "kind")))))))
-                        .then(literal("curtain").then(argument("cast", StringArgumentType.word())
-                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
-                                        director(c).data().cast.values().stream().filter(CastMember::isCast).map(m -> m.name), b))
-                                .executes(UnderstudyCommands::cueCurtain)))
+                        .then(literal("unmasking").executes(UnderstudyCommands::cueUnmasking))
                         .then(literal("trap").then(argument("target", EntityArgument.player())
                                 .then(argument("kind", StringArgumentType.word())
                                         .suggests((c, b) -> SharedSuggestionProvider.suggest(
@@ -89,8 +86,6 @@ public final class UnderstudyCommands {
                                             return result(c, director(c).cueBed(EntityArgument.getPlayer(c, "target"), kind),
                                                     "The next time " + name + " tries to sleep at night: " + kind + ".");
                                         }))))
-                        .then(literal("comedy").then(argument("target", EntityArgument.player())
-                                .executes(c -> result(c, director(c).cueComedy(EntityArgument.getPlayer(c, "target")), "Encore."))))
                         .then(literal("echo").then(argument("target", EntityArgument.player())
                                 .executes(c -> result(c, director(c).cueEcho(EntityArgument.getPlayer(c, "target")),
                                         "Their footsteps will follow them for a while."))))
@@ -98,6 +93,7 @@ public final class UnderstudyCommands {
                             director(c).splitCast().end("cut by stage manager");
                             director(c).cutScenes();
                             director(c).endShow("cut by stage manager");
+                            director(c).cutUnmasking("cut by stage manager");
                             c.getSource().sendSuccess(() -> Component.literal("Curtain."), false);
                             return 1;
                         })))
@@ -123,15 +119,6 @@ public final class UnderstudyCommands {
                         .then(argument("level", StringArgumentType.word())
                                 .suggests((c, b) -> SharedSuggestionProvider.suggest(Arrays.stream(Danger.values()).map(Danger::id), b))
                                 .executes(UnderstudyCommands::danger)))
-                .then(literal("rounds").requires(s -> s.hasPermission(2))
-                        .then(argument("count", IntegerArgumentType.integer(1, 20)).executes(c -> {
-                            UnderstudyData data = director(c).data();
-                            data.rounds = IntegerArgumentType.getInteger(c, "count");
-                            data.setDirty();
-                            c.getSource().sendSuccess(() -> Component.literal("The true ending comes after " + data.rounds
-                                    + " finale win(s)" + (data.endless ? " (but endless mode is on)." : ".")), false);
-                            return 1;
-                        })))
                 .then(literal("fairplay").requires(s -> s.hasPermission(2))
                         .then(argument("value", BoolArgumentType.bool()).executes(c -> {
                             UnderstudyData data = director(c).data();
@@ -142,19 +129,9 @@ public final class UnderstudyCommands {
                                     : "Minimap fair play off (players already online keep it until they rejoin)."), false);
                             return 1;
                         })))
-                .then(literal("endless").requires(s -> s.hasPermission(2))
-                        .then(argument("value", BoolArgumentType.bool()).executes(c -> {
-                            UnderstudyData data = director(c).data();
-                            data.endless = BoolArgumentType.getBool(c, "value");
-                            data.setDirty();
-                            c.getSource().sendSuccess(() -> Component.literal(data.endless
-                                    ? "Endless: it never leaves, and comes back stronger every round."
-                                    : "Endless off: the true ending comes after " + data.rounds + " finale win(s)."), false);
-                            return 1;
-                        })))
                 .then(literal("reset").requires(s -> s.hasPermission(2)).executes(c -> {
                     director(c).resetStory();
-                    c.getSource().sendSuccess(() -> Component.literal("The story starts again from round 1 (what it learned about the cast is kept)."), false);
+                    c.getSource().sendSuccess(() -> Component.literal("The story starts again from the beginning (what it learned about the cast is kept)."), false);
                     return 1;
                 }))
                 .then(literal("season").requires(s -> s.hasPermission(2)).executes(UnderstudyCommands::season))
@@ -313,13 +290,10 @@ public final class UnderstudyCommands {
         Director d = director(c);
         UnderstudyData data = d.data();
         Season s = data.season;
-        String text = s.ended
-                ? "The story is over on this world (closing night). /understudy reset starts it again."
-                : String.format("Round %d of %s. Stage: %s (%d min into this round). Wins %d, losses %d, draws %d. Rage %d/%d. "
-                                + "Finale after %d more performance(s). Danger: %s. Intensity: %s.",
-                        s.round, data.endless ? "endless" : String.valueOf(data.rounds), d.stage().name().toLowerCase(java.util.Locale.ROOT),
-                        s.minutesIn(), s.wins, s.losses, s.draws, s.rage, Season.MAX_RAGE,
-                        Math.max(0, data.intensity.curtainAfter - data.performancesSinceCurtain), d.danger().id(), data.intensity.id());
+        String text = String.format(java.util.Locale.ROOT,
+                "Stage: %s (%d min into the story). Unmaskings: %d (survived %d, lost %d). Danger: %s. Intensity: %s. %s",
+                d.stage().name().toLowerCase(java.util.Locale.ROOT), s.minutesIn(), s.unmaskings, s.unmaskingsWon,
+                s.unmaskingsLost, d.danger().id(), data.intensity.id(), d.describeUnmasking());
         c.getSource().sendSuccess(() -> Component.literal(text), false);
         return 1;
     }
@@ -347,21 +321,28 @@ public final class UnderstudyCommands {
         return 1;
     }
 
-    private static int cueCurtain(CommandContext<CommandSourceStack> c) {
-        String name = StringArgumentType.getString(c, "cast");
+    private static int cueUnmasking(CommandContext<CommandSourceStack> c) {
         Director d = director(c);
-        Optional<CastMember> member = d.data().byName(name);
-        if (member.isEmpty()) {
-            c.getSource().sendFailure(Component.literal("No cast member called " + name + "."));
-            return 0;
+        List<ServerPlayer> group;
+        if (c.getSource().getEntity() instanceof ServerPlayer executor) {
+            group = new java.util.ArrayList<>();
+            for (ServerPlayer p : ((net.minecraft.server.level.ServerLevel) executor.level()).players()) {
+                if (p.distanceTo(executor) <= 48) group.add(p);
+            }
+        } else {
+            // From the console: everyone, in the dimension where most players are.
+            Map<net.minecraft.world.level.Level, List<ServerPlayer>> byLevel = new java.util.HashMap<>();
+            for (ServerPlayer p : d.server().getPlayerList().getPlayers()) {
+                byLevel.computeIfAbsent(p.level(), k -> new java.util.ArrayList<>()).add(p);
+            }
+            group = byLevel.values().stream().max(java.util.Comparator.comparingInt(List::size)).orElse(List.of());
         }
-        String error = d.startStandIn(member.get(), true, true);
+        String error = d.startUnmasking(group, true);
         if (error != null) {
             c.getSource().sendFailure(Component.literal(error));
             return 0;
         }
-        c.getSource().sendSuccess(() -> Component.literal("Final act. The Understudy goes on as " + member.get().name
-                + " and will not log off this time." + (d.danger() == Danger.OFF ? "" : " When it's found out, the hunt begins.")), false);
+        c.getSource().sendSuccess(() -> Component.literal("The lights are starting to flicker. The Unmasking begins."), true);
         return 1;
     }
 }

@@ -154,8 +154,8 @@ final class Insomnia {
         if (lastScareNight == night) return null;
         if (!director.running()) return null;
         Season.Stage stage = director.stage();
-        if (stage == Season.Stage.REHEARSAL || director.huntActive()) return null;
-        double chance = director.data().intensity.sleeplessChance * (1 + 0.25 * director.data().season.rage);
+        if (stage == Season.Stage.REHEARSAL || director.unmaskingActive()) return null;
+        double chance = director.data().intensity.sleeplessChance;
         if (random.nextDouble() > chance) return null;
         if (stage == Season.Stage.DANGEROUS && random.nextBoolean()) return Kind.WAKE;
         return Kind.OCCUPIED;
@@ -314,6 +314,6 @@ final class Insomnia {
     private void note(ServerPlayer p, String what) {
         String name = p.getGameProfile().getName();
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), "nobody", List.of(name), List.of(), 0,
-                "only " + name + " (night): " + what), false);
+                "only " + name + " (night): " + what));
     }
 }

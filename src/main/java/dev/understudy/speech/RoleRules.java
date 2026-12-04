@@ -39,12 +39,12 @@ public final class RoleRules {
     }
 
     /**
-     * How wrong replays sound: 0 = rehearsal or performing at rage 0, 1 = dangerous, 2 = rage 1,
-     * 3 = rage 2+ or the finale hunt.
+     * How wrong replays sound: 0 = rehearsal or performing, 1 = dangerous, 2 = after one Unmasking,
+     * 3 = after two or more, or during one.
      */
-    public static int storyStage(Season.Stage stage, int rage, boolean hunt) {
-        if (hunt || rage >= 2) return 3;
-        if (rage == 1) return 2;
+    public static int storyStage(Season.Stage stage, int unmaskings, boolean unmasking) {
+        if (unmasking || unmaskings >= 2) return 3;
+        if (unmaskings == 1) return 2;
         return stage == Season.Stage.DANGEROUS ? 1 : 0;
     }
 }

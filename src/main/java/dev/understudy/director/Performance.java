@@ -28,9 +28,7 @@ final class Performance {
     long nextRouteTick;
     int blocksPlaced;
     boolean evidenceDone;
-    /** Act IV: this performance ends in the true-form reveal instead of quietly logging off. */
-    boolean finale;
-    /** The real player is online (finale only): no fake join/leave or tab row, so two of them can be seen at once. */
+    /** The real player is online (cued, or covering for them while they're away): no fake join/leave or tab row. */
     boolean memberOnline;
     /** Covering for a friend who is online but away (AFK, far, another dimension): ends when they come back. */
     boolean coveringAway;
@@ -39,8 +37,6 @@ final class Performance {
     /** The borrowed name already "left the game" at the reveal. */
     boolean identityDropped;
     String revealCause = "";
-    /** Act IV with danger on: the hunt that replaces the bow. */
-    @org.jetbrains.annotations.Nullable Hunt hunt;
     /** What the Stand-In got up to (moved chests, opened doors), for the Playbill. */
     final List<String> mischief = new ArrayList<>();
 

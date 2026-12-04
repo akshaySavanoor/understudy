@@ -46,9 +46,7 @@ final class Tension {
     Dread.Pacing pacing() {
         UnderstudyData data = director.data();
         Intensity i = data.intensity;
-        double f = data.season.cooldownFactor();
-        return new Dread.Pacing((long) (i.quietTicks * f), (long) (i.buildGapTicks * f), (long) (i.relaxTicks * f),
-                i.dreadRate * (1 + 0.25 * data.season.rage));
+        return new Dread.Pacing(i.quietTicks, i.buildGapTicks, i.relaxTicks, i.dreadRate);
     }
 
     private Dread dreadOf(UUID id) {
@@ -85,11 +83,6 @@ final class Tension {
                 }
             }
             d.done(want, done, now, pacing, random);
-            if (want == Dread.Want.PEAK && done != null && random.nextFloat() < 0.10F) {
-                // The laugh after the scream: something absurd in the quiet that follows.
-                UUID id = p.getUUID();
-                director.schedule(400 + random.nextInt(300), () -> director.contradictions().comedy(id));
-            }
             // A short stagger so two players' scares don't land in the same second. Each player's own pacing does the rest.
             if (done != null) nextAnyScare = now + 100;
             if (done != null && want == Dread.Want.PEAK) nextGroupPeak = now + director.data().intensity.groupPeakGapTicks;
@@ -153,7 +146,8 @@ final class Tension {
         }
         CastMember me = data.cast.get(p.getUUID());
         s.isCast = me != null && me.isCast();
-        s.notesDue = me != null && me.notesRound != data.season.round;
+        // Once per chapter: before the first Unmasking, and again after each one.
+        s.notesDue = me != null && me.notesRound != data.season.unmaskings + 1;
         s.mirrorLeft = !mirrored.contains(p.getUUID());
         s.jumpscareLeft = !jumpscared.contains(p.getUUID());
         String dim = level.dimension().location().toString();

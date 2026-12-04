@@ -1,0 +1,836 @@
+package dev.understudy.director;
+
+import dev.understudy.UnderstudyMod;
+import dev.understudy.data.CastMember;
+import dev.understudy.data.Danger;
+import dev.understudy.data.Intensity;
+import dev.understudy.data.PlaybillEntry;
+import dev.understudy.data.UnderstudyData;
+import dev.understudy.entity.UnderstudyEntity;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The Unmasking: a rare event for a group playing together at night or underground.
+ * <p>
+ * The lights start to flicker with your heartbeat, the deep dark comes up, and then there is one more of you than
+ * there should be. It wears a friend's face and copies them live, and it changes faces in the dark between beats.
+ * <ul>
+ *   <li>The Spotlight exposes it for a few seconds (true form, glowing, its real name). Only then can swords and
+ *       arrows hurt it. Lighting up a real friend blinds them, and it swaps faces.</li>
+ *   <li>The dark eats at everyone while it runs, faster the longer nobody exposes it, so hiding doesn't work.
+ *       Every exposure pauses the drain and heals everyone a heart.</li>
+ *   <li>Nobody dies in the Unmasking. A would-be death is a blackout: you wake up nearby on three hearts, and your
+ *       things are in one of three chests close by.</li>
+ *   <li>Bring it down: it takes a bow and the lights come back. Run out of time (or everyone blacks out): it walks
+ *       away wearing someone's face, and the next Stand-In plays them.</li>
+ * </ul>
+ * Each player's heartbeat drives everything they see: a sound, a pulse of darkness, and their nearby lights going
+ * out on the beat (only on their screen). See {@link Heartbeat} for the numbers.
+ */
+public final class Unmasking {
+    enum Phase { WARNING, ACTIVE, BOW, OVER }
+
+    /** The warning before it appears: 16 s. */
+    static final int WARNING_TICKS = 320;
+    /** How long a Spotlight hit leaves it exposed: 6 s. */
+    static final int EXPOSED_TICKS = 120;
+    /** A Spotlight hit burns this much on its own. */
+    static final float SPOTLIGHT_DAMAGE = 8;
+    /** Each exposure pauses the drain for 20 s and heals everyone a heart. */
+    static final int DRAIN_PAUSE_TICKS = 400;
+    static final float EXPOSURE_HEAL = 2;
+    /** Half a heart per drain. */
+    static final float DRAIN = 1;
+    /** Health after a blackout: three hearts. */
+    static final float BLACKOUT_HEALTH = 6;
+    /** Danger off: nothing in the Unmasking takes you below one heart. */
+    static final float SAFE_HEALTH = 2;
+    static final int LIGHT_RADIUS = 10;
+    static final int MAX_LIGHTS = 24;
+    /** Players within this distance of the group when it starts take part. */
+    static final double GROUP_RADIUS = 48;
+
+    private final Director director;
+    private final ServerLevel level;
+    private final RandomSource random = RandomSource.create();
+    private final boolean forced;
+    final Set<UUID> participants = new LinkedHashSet<>();
+    private final Set<UUID> blackedOut = new HashSet<>();
+    private final Map<UUID, Long> nextBeat = new HashMap<>();
+    /** Lights currently "out" on each viewer's screen (restored between beats and at the end). */
+    private final Map<UUID, List<BlockPos>> lightsOut = new HashMap<>();
+    private final Map<UUID, List<BlockPos>> lightsNear = new HashMap<>();
+    private final Set<String> witnesses = new LinkedHashSet<>();
+    private final List<String> notes = new ArrayList<>();
+
+    private Phase phase = Phase.WARNING;
+    private final long startTick;
+    private long endTick;
+    @Nullable private UnderstudyEntity body;
+    private float health;
+    private float maxHealth;
+    @Nullable private UUID wearing;
+    @Nullable private UUID lastWorn;
+    private long wearUntil;
+    private boolean swapPending;
+    private long exposedUntil;
+    private int exposures;
+    private long lastExposure;
+    private long drainPausedUntil;
+    private long nextDrain;
+    private long nextAttack;
+    private long bowStart;
+
+    private Unmasking(Director director, ServerLevel level, List<ServerPlayer> group, boolean forced) {
+        this.director = director;
+        this.level = level;
+        this.forced = forced;
+        this.startTick = director.ticks();
+        for (ServerPlayer p : group) participants.add(p.getUUID());
+    }
+
+    // ---------------------------------------------------------------- when
+
+    /** Chance per 30-second check, once everything else allows it. */
+    static double chancePerCheck(Intensity i) {
+        return switch (i) {
+            case SUBTLE -> 0.01;
+            case STANDARD -> 0.03;
+            case CREATOR -> 0.10;
+        };
+    }
+
+    /** Minutes of play needed since the last one. */
+    static long minutesBetween(Intensity i) {
+        return switch (i) {
+            case SUBTLE -> 120;
+            case STANDARD -> 90;
+            case CREATOR -> 30;
+        };
+    }
+
+    /** How long it lasts once it has appeared. */
+    static long durationTicks(Intensity i) {
+        return switch (i) {
+            case SUBTLE -> 3 * 1200;
+            case STANDARD -> 4 * 1200;
+            case CREATOR -> 5 * 1200;
+        };
+    }
+
+    /**
+     * A group that fits: two or more players who can be hurt, within 32 blocks of each other, at night in the
+     * overworld or somewhere dark underground.
+     */
+    @Nullable
+    static List<ServerPlayer> findGroup(Director director) {
+        for (ServerPlayer anchor : director.server().getPlayerList().getPlayers()) {
+            if (!Stagecraft.vulnerable(anchor)) continue;
+            ServerLevel level = (ServerLevel) anchor.level();
+            boolean night = level.dimension() == Level.OVERWORLD && level.isNight();
+            boolean dark = Stagecraft.underground(anchor)
+                    || level.getMaxLocalRawBrightness(BlockPos.containing(anchor.getEyePosition())) <= 4;
+            if (!night && !dark) continue;
+            int close = 0;
+            for (ServerPlayer o : level.players()) {
+                if (o != anchor && Stagecraft.vulnerable(o) && o.distanceTo(anchor) <= 32) close++;
+            }
+            if (close >= 1) return groupAround(anchor);
+        }
+        return null;
+    }
+
+    /** Everyone who can be hurt within {@link #GROUP_RADIUS} of {@code center}, in its dimension. */
+    static List<ServerPlayer> groupAround(ServerPlayer center) {
+        List<ServerPlayer> out = new ArrayList<>();
+        for (ServerPlayer p : ((ServerLevel) center.level()).players()) {
+            if (Stagecraft.vulnerable(p) && p.distanceTo(center) <= GROUP_RADIUS) out.add(p);
+        }
+        return out;
+    }
+
+    /** @return the event, or null if nobody here can take part */
+    @Nullable
+    static Unmasking start(Director director, List<ServerPlayer> group, boolean forced) {
+        List<ServerPlayer> players = group.stream().filter(Stagecraft::vulnerable).toList();
+        if (players.isEmpty()) return null;
+        Unmasking u = new Unmasking(director, (ServerLevel) players.get(0).level(), players, forced);
+        u.begin(players);
+        return u;
+    }
+
+    private void begin(List<ServerPlayer> players) {
+        long now = director.ticks();
+        for (ServerPlayer p : players) {
+            Stagecraft.stopMusic(p);
+            Stagecraft.soundFor(p, SoundEvents.MUSIC_BIOME_DEEP_DARK.value(), SoundSource.MUSIC, p.position(), 1.0F, 1.0F);
+            Stagecraft.soundFor(p, SoundEvents.AMBIENT_CAVE.value(), SoundSource.AMBIENT, p.position(), 1.0F, 0.6F);
+            nextBeat.put(p.getUUID(), now + 20 + random.nextInt(20));
+            witnesses.add(p.getGameProfile().getName());
+            refreshLights(p);
+        }
+        director.programme().log("The Unmasking begins (" + String.join(", ", witnesses) + ")" + (forced ? " [cued]" : ""));
+    }
+
+    // ---------------------------------------------------------------- state
+
+    boolean isClone(UnderstudyEntity e) {
+        return body != null && e == body;
+    }
+
+    boolean isParticipant(UUID id) {
+        return participants.contains(id);
+    }
+
+    boolean exposed() {
+        return director.ticks() < exposedUntil;
+    }
+
+    boolean over() {
+        return phase == Phase.OVER;
+    }
+
+    private List<ServerPlayer> players() {
+        List<ServerPlayer> out = new ArrayList<>();
+        for (UUID id : participants) {
+            ServerPlayer p = director.server().getPlayerList().getPlayer(id);
+            if (p != null && p.level() == level) out.add(p);
+        }
+        return out;
+    }
+
+    /** Participants who can still be hunted: here, alive, not in creative or spectator. */
+    private List<ServerPlayer> alive() {
+        return players().stream().filter(Stagecraft::vulnerable).toList();
+    }
+
+    // ---------------------------------------------------------------- tick
+
+    void tick() {
+        if (phase == Phase.OVER) return;
+        long now = director.ticks();
+        List<ServerPlayer> alive = alive();
+        if (alive.isEmpty() && phase != Phase.BOW) {
+            end(false, "everyone left");
+            return;
+        }
+        if (body != null && body.isRemoved() && phase != Phase.BOW) {
+            end(false, "it vanished");
+            return;
+        }
+        beats(now, alive);
+        switch (phase) {
+            case WARNING -> {
+                if (now - startTick >= WARNING_TICKS) appear(alive);
+            }
+            case ACTIVE -> tickActive(now, alive);
+            case BOW -> tickBow(now);
+            default -> { }
+        }
+    }
+
+    private void beats(long now, List<ServerPlayer> alive) {
+        for (ServerPlayer p : alive) {
+            long due = nextBeat.getOrDefault(p.getUUID(), now);
+            if (now < due) continue;
+            int bpm = phase == Phase.WARNING
+                    ? Heartbeat.warningBpm(now - startTick, WARNING_TICKS)
+                    : Heartbeat.bpm(body == null ? Double.MAX_VALUE : p.distanceTo(body), p.getHealth());
+            long gap = Heartbeat.beatTicks(bpm);
+            nextBeat.put(p.getUUID(), now + gap);
+            if (phase == Phase.BOW) continue;
+            beat(p, bpm, gap);
+        }
+    }
+
+    /** One heartbeat for one player: the sound, a pulse of dark, and their lights out until the next half-beat. */
+    private void beat(ServerPlayer p, int bpm, long gap) {
+        Stagecraft.soundFor(p, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, p.position(),
+                bpm >= 110 ? 1.0F : 0.7F, bpm >= 110 ? 1.2F : 1.0F);
+        p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 60, 0, false, false));
+        if (bpm >= 100) p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 3, 0, false, false));
+        if (director.ticks() % 100 < gap) refreshLights(p);
+        List<BlockPos> lights = lightsNear.getOrDefault(p.getUUID(), List.of());
+        if (!lights.isEmpty()) {
+            UUID id = p.getUUID();
+            List<BlockPos> out = new ArrayList<>(lights);
+            for (BlockPos pos : out) director.illusions().show(p, pos, Blocks.AIR.defaultBlockState());
+            lightsOut.put(id, out);
+            director.schedule((int) Math.max(2, gap / 2), () -> lightsBack(id));
+        }
+        // The dark half of a beat: the only moment it moves or changes faces.
+        if (body != null && phase == Phase.ACTIVE && !exposed()) onDarkBeat(p);
+    }
+
+    private void lightsBack(UUID id) {
+        List<BlockPos> out = lightsOut.remove(id);
+        if (out == null) return;
+        ServerPlayer p = director.server().getPlayerList().getPlayer(id);
+        for (BlockPos pos : out) director.illusions().dispel(id, p, pos);
+    }
+
+    private void refreshLights(ServerPlayer p) {
+        List<BlockPos> lights = Stagecraft.lightsNear(level, p.blockPosition(), LIGHT_RADIUS);
+        lights.sort(java.util.Comparator.comparingDouble(pos -> pos.distSqr(p.blockPosition())));
+        lightsNear.put(p.getUUID(), new ArrayList<>(lights.subList(0, Math.min(MAX_LIGHTS, lights.size()))));
+    }
+
+    // ---------------------------------------------------------------- it appears
+
+    private void appear(List<ServerPlayer> alive) {
+        Vec3 center = Vec3.ZERO;
+        for (ServerPlayer p : alive) center = center.add(p.position());
+        center = center.scale(1.0 / alive.size());
+        BlockPos spot = hiddenSpot(BlockPos.containing(center), alive, 12, 24);
+        if (spot == null) spot = spot(BlockPos.containing(center), 6, 24, false);
+        if (spot == null) {
+            end(false, "it found nowhere to stand");
+            return;
+        }
+        UnderstudyEntity e = UnderstudyMod.UNDERSTUDY.create(level);
+        if (e == null) {
+            end(false, "could not create it");
+            return;
+        }
+        ServerPlayer face = pickFace(alive, null);
+        if (face != null) {
+            e.setCast(face.getUUID(), face.getGameProfile().getName());
+            wearing = face.getUUID();
+            lastWorn = wearing;
+        } else {
+            e.revealTrueForm();
+        }
+        e.moveTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, random.nextFloat() * 360F, 0F);
+        e.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), MobSpawnType.COMMAND, null);
+        var speed = e.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null) speed.setBaseValue(0.30);
+        var damage = e.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (damage != null) damage.setBaseValue(4.0);
+        level.addFreshEntity(e);
+        body = e;
+        maxHealth = Heartbeat.cloneHealth(alive.size());
+        health = maxHealth;
+        long now = director.ticks();
+        phase = Phase.ACTIVE;
+        lastExposure = now;
+        wearUntil = now + 200 + random.nextInt(100);
+        nextDrain = now + Heartbeat.drainInterval(0);
+        endTick = now + durationTicks(director.data().intensity);
+        for (ServerPlayer p : alive) {
+            p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 60, 20));
+            p.connection.send(new ClientboundSetTitleTextPacket(Component.literal("THE UNMASKING").withStyle(ChatFormatting.DARK_RED)));
+            p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("One of you isn't real. Light it up.")
+                    .withStyle(ChatFormatting.GRAY)));
+            if (!p.getInventory().contains(s -> s.is(UnderstudyMod.SPOTLIGHT))) {
+                ItemStack light = new ItemStack(UnderstudyMod.SPOTLIGHT);
+                if (!p.getInventory().add(light)) p.drop(light, false);
+                p.sendSystemMessage(Component.literal("A stagehand pressed a Spotlight into your hands.")
+                        .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+            }
+        }
+    }
+
+    @Nullable
+    private ServerPlayer pickFace(List<ServerPlayer> alive, @Nullable UUID not) {
+        List<ServerPlayer> faces = new ArrayList<>();
+        for (ServerPlayer p : alive) {
+            CastMember m = director.data().cast.get(p.getUUID());
+            if (m != null && m.isCast() && !p.getUUID().equals(not)) faces.add(p);
+        }
+        if (faces.isEmpty() && not != null) return pickFace(alive, null);
+        return faces.isEmpty() ? null : faces.get(random.nextInt(faces.size()));
+    }
+
+    // ---------------------------------------------------------------- the fight
+
+    private void tickActive(long now, List<ServerPlayer> alive) {
+        UnderstudyEntity e = body;
+        if (e == null) return;
+        if (now >= endTick) {
+            end(false, "time ran out");
+            return;
+        }
+        if (!forced || participants.size() > 1) {
+            boolean everyone = true;
+            for (UUID id : participants) if (!blackedOut.contains(id)) everyone = false;
+            if (everyone) {
+                end(false, "everyone blacked out");
+                return;
+            }
+        }
+        if (exposedUntil > 0 && now >= exposedUntil) {
+            exposedUntil = 0;
+            e.setGlowingTag(false);
+            swapPending = true;
+        }
+        if (now % 20 == 0) {
+            for (ServerPlayer p : alive) if (p.hasLineOfSight(e)) witnesses.add(p.getGameProfile().getName());
+        }
+        copyWorn(now);
+        tickDrain(now, alive);
+
+        ServerPlayer target = nearest(alive, e);
+        if (exposed() || target == null) {
+            e.getNavigation().stop();
+            return;
+        }
+        if (now % 10 == 0) e.getNavigation().moveTo(target, 1.1);
+        e.getLookControl().setLookAt(target, 30F, 30F);
+        if (e.distanceTo(target) <= 2.3 && now >= nextAttack) {
+            nextAttack = now + 24;
+            e.swing(InteractionHand.MAIN_HAND);
+            e.doHurtTarget(target);
+        }
+    }
+
+    private void tickDrain(long now, List<ServerPlayer> alive) {
+        if (now < drainPausedUntil || now < nextDrain) return;
+        nextDrain = now + Heartbeat.drainInterval(now - lastExposure);
+        for (ServerPlayer p : alive) {
+            if (director.danger() == Danger.OFF && p.getHealth() - DRAIN < SAFE_HEALTH) continue;
+            p.hurt(p.damageSources().magic(), DRAIN);
+        }
+    }
+
+    @Nullable
+    private ServerPlayer nearest(List<ServerPlayer> alive, UnderstudyEntity e) {
+        ServerPlayer best = null;
+        double bestD = Double.MAX_VALUE;
+        for (ServerPlayer p : alive) {
+            // It doesn't chase the friend whose face it's wearing (unless they're the only one left).
+            if (alive.size() > 1 && p.getUUID().equals(wearing)) continue;
+            double d = p.distanceToSqr(e);
+            if (d < bestD) {
+                bestD = d;
+                best = p;
+            }
+        }
+        return best;
+    }
+
+    /** It copies the friend it's wearing, live: crouches, jumps, what they hold. */
+    private void copyWorn(long now) {
+        UnderstudyEntity e = body;
+        if (e == null || wearing == null || exposed()) return;
+        ServerPlayer real = director.server().getPlayerList().getPlayer(wearing);
+        if (real == null) return;
+        e.setShiftKeyDown(real.isShiftKeyDown());
+        e.setPose(real.isShiftKeyDown() ? Pose.CROUCHING : Pose.STANDING);
+        if (now % 10 == 0) e.setItemSlot(EquipmentSlot.MAINHAND, real.getMainHandItem().copy());
+        if (!real.onGround() && real.getDeltaMovement().y > 0.2 && e.onGround()) {
+            director.schedule(8, () -> {
+                if (!e.isRemoved() && e.onGround()) e.getJumpControl().jump();
+            });
+        }
+    }
+
+    /** A beat went dark for {@code p}: if it's time, it changes faces or slips somewhere else. */
+    private void onDarkBeat(ServerPlayer p) {
+        UnderstudyEntity e = body;
+        if (e == null) return;
+        long now = director.ticks();
+        List<ServerPlayer> alive = alive();
+        if (swapPending || now >= wearUntil) {
+            swapPending = false;
+            wearUntil = now + 200 + random.nextInt(100);
+            ServerPlayer face = pickFace(alive, wearing);
+            if (face != null) {
+                wearing = face.getUUID();
+                lastWorn = wearing;
+                e.wearCostume(face.getUUID(), face.getGameProfile().getName());
+            }
+        }
+        // Lost or far behind: it steps out of the dark behind someone.
+        ServerPlayer target = nearest(alive, e);
+        if (target != null && (e.distanceTo(target) > 28 || (e.getNavigation().isDone() && e.distanceTo(target) > 6))
+                && random.nextFloat() < 0.5F) {
+            BlockPos behind = spotBehind(target);
+            if (behind != null) e.teleportTo(behind.getX() + 0.5, behind.getY(), behind.getZ() + 0.5);
+        }
+    }
+
+    // ---------------------------------------------------------------- the Spotlight
+
+    void onSpotlight(ServerPlayer accuser) {
+        UnderstudyEntity e = body;
+        if (e == null || phase != Phase.ACTIVE) return;
+        long now = director.ticks();
+        boolean fresh = !exposed();
+        exposedUntil = now + EXPOSED_TICKS;
+        lastExposure = now;
+        drainPausedUntil = now + DRAIN_PAUSE_TICKS;
+        nextDrain = drainPausedUntil + Heartbeat.drainInterval(0);
+        witnesses.add(accuser.getGameProfile().getName());
+        if (fresh) {
+            exposures++;
+            wearing = null;
+            e.setShiftKeyDown(false);
+            e.setPose(Pose.STANDING);
+            e.revealTrueForm();
+            e.setCustomName(Component.literal("The Understudy").withStyle(ChatFormatting.DARK_RED));
+            e.setCustomNameVisible(true);
+            e.setGlowingTag(true);
+            level.playSound(null, e.blockPosition(), SoundEvents.WARDEN_ROAR, SoundSource.HOSTILE, 2.0F, 1.6F);
+            for (ServerPlayer p : players()) {
+                if (Stagecraft.vulnerable(p)) p.heal(EXPOSURE_HEAL);
+                p.displayClientMessage(Component.literal("EXPOSED. Hit it now!").withStyle(ChatFormatting.GOLD), true);
+            }
+        }
+        damage(SPOTLIGHT_DAMAGE, null);
+    }
+
+    /** The light on a real friend: they're blinded, and it changes faces on the next dark beat. */
+    void onWrongSpotlight(ServerPlayer accuser, ServerPlayer accused) {
+        accused.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false));
+        swapPending = true;
+        accuser.displayClientMessage(Component.literal("That was the real " + accused.getGameProfile().getName() + ".")
+                .withStyle(ChatFormatting.DARK_RED), true);
+        notes.add(accuser.getGameProfile().getName() + " lit up the real " + accused.getGameProfile().getName());
+    }
+
+    /**
+     * Something hit the clone. Only while it's exposed does it hurt.
+     * @return true if it took the damage
+     */
+    boolean onHit(DamageSource source, float amount) {
+        UnderstudyEntity e = body;
+        if (e == null || phase != Phase.ACTIVE) return false;
+        if (!exposed()) {
+            level.playSound(null, e.blockPosition(), SoundEvents.SHIELD_BLOCK, SoundSource.HOSTILE, 0.6F, 0.5F);
+            return false;
+        }
+        damage(amount, source);
+        return true;
+    }
+
+    private void damage(float amount, @Nullable DamageSource source) {
+        UnderstudyEntity e = body;
+        if (e == null) return;
+        health = Math.max(0, health - amount);
+        if (source != null) level.broadcastDamageEvent(e, source);
+        level.playSound(null, e.blockPosition(), SoundEvents.PLAYER_HURT, SoundSource.HOSTILE, 1.0F, 0.6F);
+        for (ServerPlayer p : players()) {
+            p.displayClientMessage(Component.literal("It's breaking: " + Math.round(100 * health / maxHealth) + "%")
+                    .withStyle(ChatFormatting.GOLD), true);
+        }
+        if (health <= 0) {
+            phase = Phase.BOW;
+            bowStart = director.ticks();
+            e.getNavigation().stop();
+            restoreAll();
+            director.server().getPlayerList().broadcastSystemMessage(Component.literal("The Understudy takes a bow.")
+                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC), false);
+        }
+    }
+
+    private void tickBow(long now) {
+        UnderstudyEntity e = body;
+        long t = now - bowStart;
+        if (e != null && !e.isRemoved()) {
+            e.getNavigation().stop();
+            e.setPose((t >= 10 && t < 30) || (t >= 45 && t < 65) ? Pose.CROUCHING : Pose.STANDING);
+        }
+        if (t >= 80) {
+            if (e != null) {
+                level.sendParticles(ParticleTypes.SOUL, e.getX(), e.getY() + 1, e.getZ(), 30, 0.4, 0.8, 0.4, 0.02);
+                level.playSound(null, e.blockPosition(), SoundEvents.SOUL_ESCAPE.value(), SoundSource.HOSTILE, 2.0F, 0.8F);
+            }
+            end(true, "brought down by the Spotlight");
+        }
+    }
+
+    // ---------------------------------------------------------------- blackouts
+
+    /**
+     * A participant is about to take damage. A would-be death becomes a blackout (or, with danger off, nothing takes
+     * them below one heart).
+     * @return false to cancel the damage
+     */
+    boolean allowDamage(ServerPlayer p, float amount) {
+        if (phase == Phase.OVER || !participants.contains(p.getUUID())) return true;
+        if (director.danger() == Danger.OFF) {
+            if (p.getHealth() - amount >= SAFE_HEALTH) return true;
+            if (p.getHealth() > SAFE_HEALTH) p.setHealth(SAFE_HEALTH);
+            return false;
+        }
+        if (p.getHealth() - amount > 0) return true;
+        blackout(p);
+        return false;
+    }
+
+    private void blackout(ServerPlayer p) {
+        UUID id = p.getUUID();
+        blackedOut.add(id);
+        String name = p.getGameProfile().getName();
+        p.setHealth(BLACKOUT_HEALTH);
+        // You wake up hungry: no saturation to heal you straight back up.
+        p.getFoodData().setSaturation(0);
+        p.getFoodData().setFoodLevel(Math.min(p.getFoodData().getFoodLevel(), 14));
+        p.clearFire();
+        p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 80, 0, false, false));
+        p.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 80, 1, false, false));
+        Stagecraft.soundFor(p, SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, p.position(), 1.0F, 0.6F);
+
+        BlockPos from = p.blockPosition();
+        List<BlockPos> chests = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            BlockPos c = chestSpot(from, chests);
+            if (c != null) chests.add(c);
+        }
+        String where;
+        if (chests.isEmpty()) {
+            where = "kept their things (nowhere to hide them)";
+        } else {
+            int real = random.nextInt(chests.size());
+            for (int i = 0; i < chests.size(); i++) {
+                BlockPos c = chests.get(i);
+                level.setBlock(c, Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH)
+                        .setValue(ChestBlock.TYPE, ChestType.SINGLE), 3);
+                if (i == real) {
+                    packInto(p, c);
+                } else if (level.getBlockEntity(c) instanceof ChestBlockEntity decoy && random.nextBoolean()) {
+                    ItemStack note = new ItemStack(Items.PAPER);
+                    note.set(DataComponents.CUSTOM_NAME, Component.literal("a torn page: \"line?\""));
+                    decoy.setItem(random.nextInt(27), note);
+                }
+            }
+            where = "their things went into one of " + chests.size() + " chests near " + from.toShortString()
+                    + " (the real one at " + chests.get(real).toShortString() + ")";
+        }
+        BlockPos wake = spot(from, 10, 25, true);
+        // Not from inside the damage event: a tick later, so the client takes the teleport cleanly.
+        if (wake != null) director.schedule(1, () -> {
+            ServerPlayer now = director.server().getPlayerList().getPlayer(id);
+            if (now != null && now.level() == level && now.isAlive()) {
+                now.teleportTo(level, wake.getX() + 0.5, wake.getY(), wake.getZ() + 0.5, now.getYRot(), now.getXRot());
+            }
+        });
+        p.connection.send(new ClientboundSetTitlesAnimationPacket(5, 50, 20));
+        p.connection.send(new ClientboundSetTitleTextPacket(Component.literal("BLACKOUT").withStyle(ChatFormatting.DARK_RED)));
+        p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("You wake up somewhere else.")
+                .withStyle(ChatFormatting.GRAY)));
+        if (!chests.isEmpty()) {
+            p.sendSystemMessage(Component.literal("Your things are in one of the chests nearby.")
+                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+        }
+        notes.add(name + " blacked out; " + where);
+        director.programme().log("Unmasking: " + name + " blacked out; " + where);
+    }
+
+    /** Everything they carry (armour and off hand too) into the chest. Anything that doesn't fit stays with them. */
+    private void packInto(ServerPlayer p, BlockPos at) {
+        if (!(level.getBlockEntity(at) instanceof ChestBlockEntity chest)) return;
+        Inventory inv = p.getInventory();
+        int slot = 0;
+        for (int i = 0; i < inv.getContainerSize() && slot < chest.getContainerSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            if (s.isEmpty()) continue;
+            chest.setItem(slot++, inv.removeItemNoUpdate(i));
+        }
+        chest.setChanged();
+        p.inventoryMenu.broadcastChanges();
+    }
+
+    // ---------------------------------------------------------------- places
+
+    /** A natural, empty spot on natural ground, outside anyone's base, 6-20 blocks from {@code from}. */
+    @Nullable
+    private BlockPos chestSpot(BlockPos from, List<BlockPos> taken) {
+        for (int attempt = 0; attempt < 80; attempt++) {
+            BlockPos c = ring(from, 6, 20);
+            for (int dy = 6; dy >= -6; dy--) {
+                BlockPos at = c.above(dy);
+                if (!Director.standable(level, at)) continue;
+                BlockState here = level.getBlockState(at);
+                if (!(here.isAir() || here.canBeReplaced()) || !here.getFluidState().isEmpty()) continue;
+                if (!Stagecraft.isNatural(level.getBlockState(at.below()))) continue;
+                if (Stagecraft.inBaseZone(director.data(), level, at) || Stagecraft.nearSpawn(level, at)) continue;
+                boolean free = true;
+                for (BlockPos t : taken) if (t.closerThan(at, 3)) free = false;
+                if (free) return at.immutable();
+                break;
+            }
+        }
+        return null;
+    }
+
+    /** Somewhere to stand, {@code min}-{@code max} blocks away (optionally out of the clone's sight). */
+    @Nullable
+    private BlockPos spot(BlockPos from, int min, int max, boolean awayFromClone) {
+        BlockPos fallback = null;
+        for (int attempt = 0; attempt < 60; attempt++) {
+            BlockPos c = ring(from, min, max);
+            for (int dy = 6; dy >= -6; dy--) {
+                BlockPos at = c.above(dy);
+                if (!Director.standable(level, at) || !level.getBlockState(at).getFluidState().isEmpty()) continue;
+                if (!awayFromClone || body == null || !seenFrom(body.getEyePosition(), at)) return at.immutable();
+                if (fallback == null) fallback = at.immutable();
+                break;
+            }
+        }
+        return fallback;
+    }
+
+    /** {@code min}-{@code max} blocks from the group where none of them can see. */
+    @Nullable
+    private BlockPos hiddenSpot(BlockPos from, List<ServerPlayer> alive, int min, int max) {
+        for (int attempt = 0; attempt < 80; attempt++) {
+            BlockPos c = ring(from, min, max);
+            for (int dy = 6; dy >= -6; dy--) {
+                BlockPos at = c.above(dy);
+                if (!Director.standable(level, at)) continue;
+                boolean seen = false;
+                for (ServerPlayer p : alive) if (seenFrom(p.getEyePosition(), at)) seen = true;
+                if (!seen) return at.immutable();
+                break;
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private BlockPos spotBehind(ServerPlayer target) {
+        Vec3 back = Stagecraft.flatLook(target).scale(-1);
+        for (int d = 6; d >= 3; d--) {
+            BlockPos c = BlockPos.containing(target.position().add(back.scale(d)));
+            for (int dy = 2; dy >= -2; dy--) {
+                if (Director.standable(level, c.above(dy))) return c.above(dy).immutable();
+            }
+        }
+        return null;
+    }
+
+    private boolean seenFrom(Vec3 eye, BlockPos at) {
+        Vec3 head = Vec3.atBottomCenterOf(at).add(0, 1.6, 0);
+        return level.clip(new ClipContext(eye, head, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE,
+                net.minecraft.world.phys.shapes.CollisionContext.empty())).getType() == HitResult.Type.MISS;
+    }
+
+    private BlockPos ring(BlockPos from, int min, int max) {
+        double angle = random.nextDouble() * Math.PI * 2;
+        double d = min + random.nextDouble() * (max - min);
+        return from.offset((int) Math.round(Math.cos(angle) * d), 0, (int) Math.round(Math.sin(angle) * d));
+    }
+
+    // ---------------------------------------------------------------- the end
+
+    void onPlayerLeft(UUID id) {
+        lightsOut.remove(id);
+        lightsNear.remove(id);
+        nextBeat.remove(id);
+    }
+
+    /** Lights back, heartbeat and music off, the dark lifted. */
+    private void restoreAll() {
+        for (UUID id : new ArrayList<>(lightsOut.keySet())) lightsBack(id);
+        for (ServerPlayer p : players()) {
+            p.connection.send(new ClientboundStopSoundPacket(SoundEvents.MUSIC_BIOME_DEEP_DARK.value().getLocation(), SoundSource.MUSIC));
+            p.connection.send(new ClientboundStopSoundPacket(SoundEvents.AMBIENT_CAVE.value().getLocation(), SoundSource.AMBIENT));
+            p.removeEffect(MobEffects.DARKNESS);
+            p.removeEffect(MobEffects.BLINDNESS);
+        }
+    }
+
+    /** Ends it without a result (server stopping, story reset, cut by the stage manager). */
+    void cut(String why) {
+        if (phase == Phase.OVER) return;
+        phase = Phase.OVER;
+        restoreAll();
+        if (body != null && !body.isRemoved()) body.discard();
+        director.programme().log("The Unmasking was cut: " + why);
+    }
+
+    private void end(boolean won, String why) {
+        if (phase == Phase.OVER) return;
+        phase = Phase.OVER;
+        restoreAll();
+        UnderstudyEntity e = body;
+        if (e != null && !e.isRemoved()) e.discard();
+        if (body == null) {
+            // It never appeared: nothing to remember.
+            director.programme().log("The Unmasking faded before it began: " + why);
+            return;
+        }
+        UnderstudyData data = director.data();
+        data.season.recordUnmasking(won);
+        CastMember worn = lastWorn == null ? null : data.cast.get(lastWorn);
+        String title;
+        String subtitle;
+        String summary;
+        if (won) {
+            title = "THE LIGHTS COME BACK";
+            subtitle = "You saw through it. This time.";
+            summary = "The Unmasking: seen through after " + exposures + " exposure(s) (" + why + ").";
+        } else {
+            String face = worn == null ? "nobody's face" : worn.name + "'s face";
+            title = "IT WALKED AWAY";
+            subtitle = "Wearing " + face + ".";
+            summary = "The Unmasking: it walked away wearing " + face + " (" + why + ").";
+            if (worn != null) data.nextRole = worn.id;
+        }
+        if (!notes.isEmpty()) summary += " " + String.join("; ", notes) + ".";
+        data.addPlaybill(new PlaybillEntry(System.currentTimeMillis(), worn == null ? "The Understudy" : worn.name,
+                List.copyOf(witnesses), List.of(), 0, summary));
+        for (ServerPlayer p : players()) {
+            p.connection.send(new ClientboundSetTitlesAnimationPacket(10, 80, 30));
+            p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(title).withStyle(ChatFormatting.DARK_RED)));
+            p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal(subtitle).withStyle(ChatFormatting.GRAY)));
+        }
+        data.setDirty();
+    }
+
+    String describe() {
+        long now = director.ticks();
+        return switch (phase) {
+            case WARNING -> "warning: it appears in ~" + Math.max(0, (WARNING_TICKS - (now - startTick)) / 20) + "s";
+            case ACTIVE -> String.format(java.util.Locale.ROOT, "active: clone %.0f/%.0f, %s, %ds left, %d blackout(s)",
+                    health, maxHealth, exposed() ? "EXPOSED" : "hidden", Math.max(0, (endTick - now) / 20), blackedOut.size());
+            case BOW -> "taking a bow";
+            case OVER -> "over";
+        };
+    }
+}

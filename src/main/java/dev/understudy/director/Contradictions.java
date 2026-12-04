@@ -50,7 +50,7 @@ final class Contradictions {
     private static final int SPLIT_TICKS = 20 * 12;
     private static final int CORPSE_TICKS = 20 * 60;
 
-    private enum Act { WAVE, CORPSE, BOW, DANCE }
+    private enum Act { WAVE, CORPSE }
 
     private static final class Figure {
         final UUID viewerId;
@@ -60,8 +60,6 @@ final class Contradictions {
         final long until;
         boolean seen;
         long seenTicks;
-        /** DANCE: whose back it dances behind (the viewer is the friend watching). */
-        @Nullable UUID subjectId;
 
         Figure(UUID viewerId, ServerLevel level, UnderstudyEntity body, Act act, long until) {
             this.viewerId = viewerId;
@@ -232,60 +230,6 @@ final class Contradictions {
         return false;
     }
 
-    // ---------------------------------------------------------------- COMEDY: the laugh after the scream
-
-    /**
-     * A beat after a big scare. Either the Understudy, wearing the victim's own face, takes a bow to them from afar
-     * (with applause), or it dances behind their back where only a nearby friend can see it.
-     */
-    @Nullable
-    String comedy(UUID victimId) {
-        ServerPlayer victim = director.server().getPlayerList().getPlayer(victimId);
-        if (victim == null || victim.isSpectator() || !director.running()) return "They're not here.";
-        if (director.involved(victimId)) return "They're in the middle of something.";
-        CastMember self = director.data().cast.get(victimId);
-        if (self == null || !self.isCast()) return "They're not in the cast.";
-        ServerPlayer friend = null;
-        for (ServerPlayer o : ((ServerLevel) victim.level()).players()) {
-            if (o != victim && !o.isSpectator() && o.distanceTo(victim) <= 24 && o.hasLineOfSight(victim)
-                    && !director.involved(o.getUUID())) {
-                friend = o;
-                break;
-            }
-        }
-        return friend != null && random.nextBoolean() ? dance(victim, friend, self) : bow(victim, self);
-    }
-
-    @Nullable
-    String bow(ServerPlayer viewer, CastMember self) {
-        ServerLevel level = (ServerLevel) viewer.level();
-        BlockPos spot = spotInView(viewer, level, 14, 24);
-        if (spot == null) return "No open ground in front of " + viewer.getGameProfile().getName() + ".";
-        UnderstudyEntity body = body(viewer, level, self, spot);
-        if (body == null) return "Could not create the body.";
-        figures.add(new Figure(viewer.getUUID(), level, body, Act.BOW, director.ticks() + 20 * 15));
-        note(viewer, self.name, "it took a bow to them, wearing their own face");
-        return null;
-    }
-
-    @Nullable
-    String dance(ServerPlayer victim, ServerPlayer friend, CastMember self) {
-        ServerLevel level = (ServerLevel) victim.level();
-        UnderstudyEntity body = body(friend, level, self, behind(victim));
-        if (body == null) return "Could not create the body.";
-        Figure f = new Figure(friend.getUUID(), level, body, Act.DANCE, director.ticks() + 20 * 10);
-        f.subjectId = victim.getUUID();
-        figures.add(f);
-        note(friend, self.name, "a second " + self.name + " danced behind " + self.name + "'s back. "
-                + self.name + " never saw it");
-        return null;
-    }
-
-    private static BlockPos behind(ServerPlayer p) {
-        Vec3 back = p.getViewVector(1.0F).multiply(1, 0, 1).normalize().scale(-2.2);
-        return BlockPos.containing(p.getX() + back.x, p.getY(), p.getZ() + back.z);
-    }
-
     // ---------------------------------------------------------------- tick
 
     void tick() {
@@ -301,26 +245,7 @@ final class Contradictions {
                     f.seen = true;
                     f.seenTicks++;
                 }
-                if (f.act == Act.BOW) {
-                    f.body.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, v.getEyePosition());
-                    if (f.seen && now % 10 == 0) {
-                        boolean down = f.body.getPose() != Pose.CROUCHING;
-                        f.body.setPose(down ? Pose.CROUCHING : Pose.STANDING);
-                        if (down) clap(v);
-                    }
-                    over = d < 8 || (f.seen && !looking && f.seenTicks > 50);
-                } else if (f.act == Act.DANCE) {
-                    ServerPlayer subject = f.subjectId == null ? null : director.server().getPlayerList().getPlayer(f.subjectId);
-                    if (subject == null || subject.level() != f.level) {
-                        over = true;
-                    } else {
-                        Vec3 back = subject.getViewVector(1.0F).multiply(1, 0, 1).normalize().scale(-2.2);
-                        f.body.moveTo(subject.getX() + back.x, subject.getY(), subject.getZ() + back.z, subject.getYRot(), 0F);
-                        f.body.setYHeadRot(subject.getYRot());
-                        if (now % 4 == 0) f.body.setPose(f.body.getPose() == Pose.CROUCHING ? Pose.STANDING : Pose.CROUCHING);
-                        over = d > 32;
-                    }
-                } else if (f.act == Act.WAVE) {
+                if (f.act == Act.WAVE) {
                     f.body.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, v.getEyePosition());
                     if (now % 12 == 0) f.body.swing(InteractionHand.MAIN_HAND, true);
                     over = d < 10 || (f.seen && !looking && f.seenTicks > 30);
@@ -452,16 +377,9 @@ final class Contradictions {
         return false;
     }
 
-    private void clap(ServerPlayer p) {
-        for (int i = 0; i < 4; i++) {
-            director.schedule(i * 3 + random.nextInt(2), () -> p.playNotifySound(SoundEvents.NOTE_BLOCK_HAT.value(),
-                    SoundSource.HOSTILE, 0.5F, 1.5F + random.nextFloat() * 0.4F));
-        }
-    }
-
     private void note(ServerPlayer p, @Nullable String castName, String what) {
         String name = p.getGameProfile().getName();
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), castName == null ? "nobody" : castName,
-                List.of(name), List.of(), 0, "only " + name + ": " + what), false);
+                List.of(name), List.of(), 0, "only " + name + ": " + what));
     }
 }

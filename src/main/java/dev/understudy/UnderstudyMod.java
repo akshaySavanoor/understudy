@@ -14,7 +14,6 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
-import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
@@ -88,18 +87,11 @@ public class UnderstudyMod implements ModInitializer {
             if (director != null) director.onPlayerLeft(handler.getPlayer());
         });
 
-        // Recast players (during a finale hunt) can't be read by anyone.
-        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) ->
-                director == null || director.allowChat(sender));
-
-        // Keeps "hurts" danger non-lethal, and turns hunt deaths into being recast when killing isn't allowed.
+        // Keeps "hurts" danger non-lethal, and turns a would-be death in the Unmasking into a blackout.
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
                 director == null || director.allowDamage(entity, source, amount));
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             if (director != null) director.onDeath(entity);
-        });
-        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
-            if (director != null) director.onRespawn(newPlayer);
         });
 
         // Evidence only exists on one screen: touching it shows the real (empty) block before the client's break

@@ -28,9 +28,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
-import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
-import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -76,8 +73,6 @@ public class Director {
     private static final int CONSIDER_EVERY = 600;     // 30 seconds
     private static final int MAX_LINE_LENGTH = 120;
     private static final String SERVER_STOPPING = "server stopping";
-    /** Endings that aren't part of the story: no titles, no Playbill, no round result. */
-    private static final java.util.Set<String> QUIET_ENDINGS = java.util.Set.of("disabled", SERVER_STOPPING, "reset", "the run is over");
 
     private final MinecraftServer server;
     private final UnderstudyData data;
@@ -97,6 +92,9 @@ public class Director {
     private final Tension tension = new Tension(this);
     private final Programme programme = new Programme(this);
     @Nullable private Lure lure;
+    @Nullable private Unmasking unmasking;
+    /** At most one Unmasking per server session (since the server started). */
+    private boolean unmaskedThisSession;
     private final Map<UUID, ArrayDeque<TrailPoint>> trails = new HashMap<>();
 
     private record Scheduled(long atTick, Runnable task) {}
@@ -167,9 +165,13 @@ public class Director {
         return insomnia;
     }
 
-    /** The story is running on this world: enabled, and not past the true ending. */
+    Programme programme() {
+        return programme;
+    }
+
+    /** The story is running on this world. */
     boolean running() {
-        return data.enabled && !data.season.ended;
+        return data.enabled;
     }
 
     /** True if {@code id} is already in the middle of something (a lure, a scene, an echo, something behind them). */
@@ -195,29 +197,24 @@ public class Director {
         return data.danger;
     }
 
-    /** Traps outside the finale may kill only from round 2, or once it's angry, or during the hunt. */
+    /** Traps may kill only with danger lethal, and only once the world has had its first Unmasking. */
     boolean lethalTraps() {
-        return data.season.lethalTraps(danger()) || (huntActive() && danger() == Danger.LETHAL);
-    }
-
-    /** A cooldown, shortened by rage. */
-    long scaled(long millis) {
-        return (long) (millis * data.season.cooldownFactor());
+        return data.season.lethalTraps(danger());
     }
 
     public Season.Stage stage() {
-        long before = data.season.roundStartTicks;
+        long before = data.season.storyStartTicks;
         Season.Stage stage = data.season.stage(data.intensity);
-        if (before != data.season.roundStartTicks) data.setDirty();
+        if (before != data.season.storyStartTicks) data.setDirty();
         return stage;
     }
 
-    public boolean huntActive() {
-        return show != null && show.hunt != null;
+    public boolean unmaskingActive() {
+        return unmasking != null;
     }
 
     private boolean busy() {
-        return show != null || splitCast.active() || lure != null || traps.busy() || ambience.busy()
+        return show != null || unmasking != null || splitCast.active() || lure != null || traps.busy() || ambience.busy()
                 || apparitions.busy() || insomnia.busy();
     }
 
@@ -244,18 +241,26 @@ public class Director {
         apparitions.tick();
         insomnia.tick();
         if (lure != null && !lure.tick()) lure = null;
+        if (unmasking != null) {
+            unmasking.tick();
+            if (unmasking.over()) unmasking = null;
+            return;
+        }
         if (show != null) {
             tickShow(show);
             return;
         }
         splitCast.tick();
         // Stand-Ins play absent friends for the whole server, so they keep their own clock.
+        if (ticks % CONSIDER_EVERY == 0 && !busy() && stage() == Season.Stage.DANGEROUS) considerUnmasking();
         if (ticks % CONSIDER_EVERY == 0 && !busy() && stage() != Season.Stage.REHEARSAL) considerStandIn();
         // Everything that happens to one player is paced by their own tension.
         if (show == null) tension.tick();
     }
 
     private void stopEverything(String why) {
+        if (unmasking != null) unmasking.cut(why);
+        unmasking = null;
         if (show != null) endShow(why);
         splitCast.end(why);
         if (lure != null) lure.finish(why);
@@ -302,7 +307,8 @@ public class Director {
         if (data.fairPlay) player.sendSystemMessage(Component.literal("\u00a7f\u00a7a\u00a7i\u00a7r\u00a7x\u00a7a\u00a7e\u00a7r\u00a7o\u00a78\u00a7oThe theatre is open."));
         traps.onPlayerJoined(player.getUUID());
         programme.onJoin(player);
-        if (data.recast.containsKey(player.getUUID()) && !(huntActive() && show.hunt.isRecast(player.getUUID()))) {
+        // Left in spectator by a 0.7 finale hunt: given back once.
+        if (data.recast.containsKey(player.getUUID())) {
             schedule(20, () -> {
                 ServerPlayer p = server.getPlayerList().getPlayer(player.getUUID());
                 if (p != null) restoreRecast(p);
@@ -340,20 +346,12 @@ public class Director {
         apparitions.onPlayerLeft(id);
         insomnia.onPlayerLeft(id);
         tension.onPlayerLeft(id);
+        if (unmasking != null) unmasking.onPlayerLeft(id);
         trails.remove(id);
         if (lure != null && lure.targetId.equals(id)) {
             lure.finish("they left");
             lure = null;
         }
-    }
-
-    /** Recast players can't be read by anyone until the hunt is over. */
-    public boolean allowChat(ServerPlayer sender) {
-        if (huntActive() && show.hunt.isRecast(sender.getUUID())) {
-            sender.sendSystemMessage(Component.literal("Nobody can hear you.").withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC));
-            return false;
-        }
-        return true;
     }
 
     public void onPublicChat(ServerPlayer sender, String text) {
@@ -403,30 +401,22 @@ public class Director {
 
     /**
      * Every damage event on a living entity. Keeps non-lethal danger non-lethal, and turns a would-be death in the
-     * hunt into being recast when killing isn't allowed.
+     * Unmasking into a blackout.
      * @return false to cancel the damage
      */
     public boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
         if (!(entity instanceof ServerPlayer player) || !data.enabled) return true;
+        if (unmasking != null && unmasking.isParticipant(player.getUUID())) return unmasking.allowDamage(player, amount);
         if (!traps.allowFallDamage(player, source, amount)) return false;
         Entity attacker = source.getEntity();
-        if (!(attacker instanceof UnderstudyEntity body)) return true;
-        boolean hunter = huntActive() && show.hunt.isFighting(body);
-        boolean lethal = hunter ? show.hunt.lethal() : lethalTraps();
-        if (lethal || player.getHealth() - amount >= 2.0F) return true;
-        if (hunter) {
-            show.hunt.capture(player);
-        } else if (player.getHealth() > 2.0F) {
-            player.setHealth(2.0F);
-        }
+        if (!(attacker instanceof UnderstudyEntity)) return true;
+        if (lethalTraps() || player.getHealth() - amount >= 2.0F) return true;
+        if (player.getHealth() > 2.0F) player.setHealth(2.0F);
         return false;
     }
 
     public void onDeath(LivingEntity entity) {
-        if (entity instanceof ServerPlayer player) {
-            illusions.clear(player.getUUID(), null);
-            if (huntActive()) show.hunt.onDeath(player);
-        }
+        if (entity instanceof ServerPlayer player) illusions.clear(player.getUUID(), null);
     }
 
     /** Changing dimension: anything that was only on their screen is gone. */
@@ -434,11 +424,7 @@ public class Director {
         illusions.clear(player.getUUID(), null);
     }
 
-    public void onRespawn(ServerPlayer player) {
-        if (huntActive()) show.hunt.onRespawn(player);
-    }
-
-    /** Gives a recast player their game mode and place back. */
+    /** Gives a player left in spectator by a 0.7 finale hunt their game mode and place back. */
     void restoreRecast(ServerPlayer player) {
         UnderstudyData.Recast r = data.recast.remove(player.getUUID());
         if (r == null) return;
@@ -463,16 +449,63 @@ public class Director {
             lure.onTouched(body);
             return;
         }
-        if (huntActive() && show.hunt.isFighting(body)) {
-            // Swords do nothing. Only the light works.
-            body.level().playSound(null, body.blockPosition(), SoundEvents.SHIELD_BLOCK, SoundSource.HOSTILE, 0.6F, 0.5F);
-            return;
-        }
-        if (show != null && show.body == body && !show.revealed) {
-            if (show.finale) reveal(show, "touched");
-            else endShow("touched");
-        }
+        if (show != null && show.body == body && !show.revealed) endShow("touched");
         splitCast.onBodyTouched(body);
+    }
+
+    /**
+     * Something hurt an Understudy body. If it's the Unmasking's clone, the Unmasking decides (it only takes damage
+     * while exposed).
+     * @return true if this body is the clone (the caller does nothing else)
+     */
+    public boolean onCloneHurt(UnderstudyEntity body, DamageSource source, float amount) {
+        if (unmasking == null || !unmasking.isClone(body)) return false;
+        if (source.getEntity() instanceof ServerPlayer) unmasking.onHit(source, amount);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- the Unmasking
+
+    private void considerUnmasking() {
+        if (unmaskedThisSession || data.season.minutesSinceUnmasking() < Unmasking.minutesBetween(data.intensity)) return;
+        if (random.nextDouble() > Unmasking.chancePerCheck(data.intensity)) return;
+        List<ServerPlayer> group = Unmasking.findGroup(this);
+        if (group != null) startUnmasking(group, false);
+    }
+
+    /**
+     * Starts the Unmasking around {@code group}. Cued ones skip the trigger rules (time, place, once per session)
+     * and cut whatever else is running; the danger setting always applies.
+     * @return null on success, or why not
+     */
+    @Nullable
+    public String startUnmasking(List<ServerPlayer> group, boolean forced) {
+        if (unmasking != null) return "An Unmasking is already running.";
+        if (!data.enabled) return "The Understudy is disabled on this world.";
+        if (!forced && busy()) return "Something else is running.";
+        if (forced) {
+            if (show != null) endShow("cut for the Unmasking");
+            splitCast.end("cut for the Unmasking");
+            contradictions.end();
+            if (lure != null) lure.finish("cut for the Unmasking");
+            lure = null;
+            apparitions.end("cut");
+        }
+        Unmasking u = Unmasking.start(this, group, forced);
+        if (u == null) return "Nobody here can take part (creative or spectator).";
+        unmasking = u;
+        unmaskedThisSession = true;
+        return null;
+    }
+
+    /** Stage manager's "cue end": the Unmasking stops too, with no result. */
+    public void cutUnmasking(String why) {
+        if (unmasking != null) unmasking.cut(why);
+        unmasking = null;
+    }
+
+    public String describeUnmasking() {
+        return unmasking == null ? "No Unmasking running." : unmasking.describe();
     }
 
     // ---------------------------------------------------------------- learning
@@ -522,7 +555,7 @@ public class Director {
                 .append(Component.literal("[Understudy] ").withStyle(ChatFormatting.DARK_RED))
                 .append(Component.literal("This world runs the Understudy horror mod. With your permission it learns "
                         + "how you chat in public, where you walk and which blocks you build with, then may pretend "
-                        + "to be you while you're offline. Everything is saved on this server, in the world folder, "
+                        + "to be you while you're offline or away. Everything is saved on this server, in the world folder, "
                         + "and is never sent anywhere else. No AI. /msg and commands are never read.\n").withStyle(ChatFormatting.GRAY))
                 .append(button("[Join the cast]", "/understudy consent all", "Chat style + habits", ChatFormatting.GREEN))
                 .append(" ")
@@ -612,9 +645,8 @@ public class Director {
     private void considerStandIn() {
         if (server.getPlayerList().getPlayerCount() == 0) return;
         Intensity intensity = data.intensity;
-        if (System.currentTimeMillis() - data.lastPerformanceMillis < scaled(intensity.cooldownMillis)) return;
+        if (System.currentTimeMillis() - data.lastPerformanceMillis < intensity.cooldownMillis) return;
         if (random.nextDouble() > intensity.chancePerCheck) return;
-        boolean finaleDue = data.performancesSinceCurtain >= intensity.curtainAfter;
         // Offline friends, and friends who are online but away (AFK, far off, another dimension): a group playing
         // together sees it too, not only when someone is missing.
         List<CastMember> candidates = data.cast.values().stream()
@@ -622,18 +654,11 @@ public class Director {
                 .filter(m -> server.getPlayerList().getPlayer(m.id) == null || away(m) != null)
                 .filter(m -> m.samples >= intensity.minSamples)
                 .toList();
-        if (candidates.isEmpty() && finaleDue && server.getPlayerList().getPlayerCount() >= 2) {
-            // Everyone is online: the finale plays someone who is here, so the group sees two of them.
-            candidates = data.cast.values().stream()
-                    .filter(CastMember::isCast)
-                    .filter(m -> m.samples >= intensity.minSamples)
-                    .toList();
-        }
         if (candidates.isEmpty()) return;
         // "Previously on...": the promised part goes first.
         CastMember pick = candidates.stream().filter(m -> m.id.equals(data.nextRole)).findFirst()
                 .orElse(candidates.get(random.nextInt(candidates.size())));
-        if (startStandIn(pick, false, finaleDue) == null && pick.id.equals(data.nextRole)) {
+        if (startStandIn(pick, false) == null && pick.id.equals(data.nextRole)) {
             data.nextRole = null;
             data.setDirty();
         }
@@ -642,14 +667,8 @@ public class Director {
     /** @return null on success, or why the Understudy couldn't go on. */
     @Nullable
     public String startStandIn(CastMember member, boolean forced) {
-        return startStandIn(member, forced, false);
-    }
-
-    /** @param finale Act IV: ends in the true-form reveal and the Curtain. */
-    @Nullable
-    public String startStandIn(CastMember member, boolean forced, boolean finale) {
         if (show != null) return "A performance is already running.";
-        if (data.season.ended) return "The Understudy has left the theatre on this world (/understudy reset starts the story again).";
+        if (unmasking != null) return "The Unmasking is running.";
         if (lure != null) {
             if (!forced) return "A lure is running.";
             lure.finish("cut for a Stand-In");
@@ -663,7 +682,7 @@ public class Director {
         boolean online = server.getPlayerList().getPlayer(member.id) != null;
         // Automatic Stand-Ins only play absent or away friends. A cued one may play someone who is online (solo
         // testing, or "two of them" on camera): no fake join/leave or tab row then, since the real one is listed.
-        boolean coveringAway = online && !finale && (!forced || away(member) != null);
+        boolean coveringAway = online && (!forced || away(member) != null);
         if (coveringAway && away(member) == null) return member.name + " is online and with the others right now.";
         if (server.getPlayerList().getPlayerCount() == 0) return "Nobody is online to watch.";
         if (member.cells.isEmpty()) return "The Understudy hasn't learned where " + member.name + " walks yet.";
@@ -686,10 +705,8 @@ public class Director {
         }
         stage.level.addFreshEntity(body);
 
-        int duration = finale ? 1200 + random.nextInt(800)
-                : (data.intensity == Intensity.CREATOR ? 1800 : 2400) + random.nextInt(2400);
+        int duration = (data.intensity == Intensity.CREATOR ? 1800 : 2400) + random.nextInt(2400);
         Performance s = new Performance(member, stage.level, body, ticks, duration, latency, stage.route, stage.buildSite);
-        s.finale = finale;
         s.memberOnline = online;
         s.coveringAway = coveringAway;
         boolean canTalk = member.chatConsent && member.lines.size() >= data.intensity.minLines;
@@ -786,10 +803,6 @@ public class Director {
             int shown = random.nextInt(25) == 0 ? s.latency + 60 + random.nextInt(80) : s.latency;
             server.getPlayerList().broadcastAll(FakePresence.latencyUpdate(s.member, shown));
         }
-        if (s.hunt != null) {
-            s.hunt.tick();
-            return;
-        }
         if (s.revealed) {
             tickReveal(s);
             return;
@@ -800,22 +813,15 @@ public class Director {
             for (ServerPlayer p : s.level.players()) {
                 if (p.isSpectator()) continue;
                 double d = p.distanceTo(s.body);
-                if (d < (s.finale ? 6.0 : 5.0)) {
-                    if (s.finale) reveal(s, "approached by " + p.getGameProfile().getName());
-                    else endShow("approached by " + p.getGameProfile().getName());
+                if (d < 5.0) {
+                    endShow("approached by " + p.getGameProfile().getName());
                     return;
                 }
                 if (d < 64 && p.hasLineOfSight(s.body)) s.witnesses.add(p.getGameProfile().getName());
             }
         }
 
-        if (s.finale && elapsed > s.durationTicks / 2) {
-            // Second half of the finale: it stops pretending to have somewhere to be and walks up to you.
-            if (ticks % 40 == 0) {
-                net.minecraft.world.entity.player.Player target = s.level.getNearestPlayer(s.body, 64);
-                if (target != null && !target.isSpectator()) s.body.getNavigation().moveTo(target, 1.0);
-            }
-        } else if (ticks >= s.nextRouteTick && s.body.getNavigation().isDone()) {
+        if (ticks >= s.nextRouteTick && s.body.getNavigation().isDone()) {
             BlockPos target = s.route.get(random.nextInt(s.route.size()));
             s.body.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 1.0);
             s.nextRouteTick = ticks + 40 + random.nextInt(160);
@@ -836,15 +842,12 @@ public class Director {
             s.evidenceDone = true;
             leaveEvidence(s);
         }
-        if (elapsed >= s.durationTicks) {
-            if (s.finale) reveal(s, "curtain");
-            else endShow("exit");
-        }
+        if (elapsed >= s.durationTicks) endShow("exit");
     }
 
-    // ---------------------------------------------------------------- Act IV: the reveal
+    // ---------------------------------------------------------------- caught in the Spotlight
 
-    /** The costume comes off: "line?", the borrowed name leaves the game, darkness, a bell. */
+    /** The costume comes off: "line?", the borrowed name leaves the game, darkness, a bell, a bow. */
     private void reveal(Performance s, String cause) {
         if (s.revealed) return;
         if (s.member.chatConsent) speak(s, "line?");
@@ -864,11 +867,6 @@ public class Director {
             }
         }
         s.level.playSound(null, s.body.blockPosition(), SoundEvents.BELL_RESONATE, SoundSource.HOSTILE, 2.0F, 0.5F);
-        if (s.finale && danger() != Danger.OFF) {
-            // No bow this time. It's off book (unless nobody here can be hunted: creative or spectator).
-            Hunt hunt = new Hunt(this, s);
-            if (hunt.start()) s.hunt = hunt;
-        }
     }
 
     private void tickReveal(Performance s) {
@@ -876,77 +874,14 @@ public class Director {
         net.minecraft.world.entity.player.Player nearest = s.level.getNearestPlayer(s.body, 32);
         if (nearest != null) s.body.getLookControl().setLookAt(nearest, 30F, 30F);
         s.body.setPose(t >= 30 && t < 70 ? Pose.CROUCHING : Pose.STANDING);   // the bow
-        if (t == 75 && s.finale) {
-            server.getPlayerList().broadcastSystemMessage(Component.literal("The Understudy takes a bow.")
-                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC), false);
-        }
-        if (t >= (s.finale ? 140 : 80)) endShow(s.finale ? "curtain call (" + s.revealCause + ")" : s.revealCause);
-    }
-
-    /**
-     * End of a finale. Winning moves the story on (and after enough wins, ends it for good); losing makes it angrier;
-     * a draw brings the finale back soon. Everyone gets the Playbill.
-     */
-    private void finishRound(Finale finale) {
-        Season season = data.season;
-        int roundBefore = season.round;
-        Season.Result result = switch (finale) {
-            case BOW, WIN -> season.win(data.rounds, data.endless);
-            case LOSS -> season.loss();
-            case DRAW -> season.draw();
-        };
-        String title;
-        String subtitle;
-        String summary;
-        switch (result) {
-            case TRUE_ENDING -> {
-                title = "CLOSING NIGHT";
-                subtitle = "The role is yours now.";
-                summary = "Closing night. The cast won round " + roundBefore + ", the last one. The Understudy has left the theatre.";
-            }
-            case NEXT_ROUND -> {
-                title = "CURTAIN";
-                subtitle = finale == Finale.BOW ? "Thank you for rehearsing with me." : "You found me. I'll learn my lines better.";
-                summary = "Round " + roundBefore + " of " + (data.endless ? "\u221e" : data.rounds) + ": "
-                        + (finale == Finale.BOW ? "it took a bow." : "the cast won. It will be back, stronger.");
-            }
-            case ANGRIER -> {
-                title = "RECAST";
-                subtitle = "Thank you for the role.";
-                summary = "Round " + roundBefore + ": it won. Everyone was recast. It's angrier now (" + season.rage + "/" + Season.MAX_RAGE + ").";
-            }
-            default -> {
-                title = "INTERMISSION";
-                subtitle = "We'll pick this up later.";
-                summary = "Round " + roundBefore + ": nobody won. The finale will be back soon.";
-            }
-        }
-        data.addPlaybill(new PlaybillEntry(System.currentTimeMillis(), "The Understudy",
-                server.getPlayerList().getPlayers().stream().map(p -> p.getGameProfile().getName()).toList(), List.of(), 0, summary), false);
-        data.performancesSinceCurtain = result == Season.Result.DRAW ? Math.max(0, data.intensity.curtainAfter - 2) : 0;
-        data.curtains++;
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
-            p.connection.send(new ClientboundSetTitlesAnimationPacket(10, 90, 30));
-            p.connection.send(new ClientboundSetTitleTextPacket(Component.literal(title).withStyle(ChatFormatting.DARK_RED)));
-            p.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal(subtitle).withStyle(ChatFormatting.GRAY)));
-            give(p, PlaybillBook.create(data));
-        }
-        for (CastMember m : data.cast.values()) {
-            if (m.isCast() && server.getPlayerList().getPlayer(m.id) == null) data.pendingPlaybill.add(m.id);
-        }
-        if (result == Season.Result.TRUE_ENDING) {
-            server.getPlayerList().broadcastSystemMessage(Component.literal("The Understudy has left the theatre.")
-                    .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC), false);
-        }
-        data.setDirty();
+        if (t >= 80) endShow(s.revealCause);
     }
 
     /** Ops only: starts the whole story again on this world. What it learned about the cast is kept. */
     public void resetStory() {
         stopEverything("reset");
         data.season.reset();
-        data.performancesSinceCurtain = 0;
-        data.curtains = 0;
+        unmaskedThisSession = false;
         data.playbill.clear();
         data.pendingPlaybill.clear();
         data.usedLures.clear();
@@ -964,9 +899,12 @@ public class Director {
     // ---------------------------------------------------------------- the Spotlight
 
     public void onSpotlightCaught(ServerPlayer accuser, UnderstudyEntity body) {
+        if (unmasking != null && unmasking.isClone(body)) {
+            unmasking.onSpotlight(accuser);
+            return;
+        }
         if (show != null && show.body == body) {
-            if (show.hunt != null) show.hunt.onSpotlight(accuser);
-            else if (!show.revealed) reveal(show, "caught in the spotlight by " + accuser.getGameProfile().getName());
+            if (!show.revealed) reveal(show, "caught in the spotlight by " + accuser.getGameProfile().getName());
             return;
         }
         if (lure != null && lure.owns(body)) {
@@ -990,7 +928,10 @@ public class Director {
     /** Wrong accusation: the real friend glows, the accuser hears applause, and the Understudy comes back sooner. */
     public void onSpotlightWrong(ServerPlayer accuser, ServerPlayer accused) {
         if (!data.enabled) return;
-        if (huntActive()) show.hunt.onWrongSpotlight();
+        if (unmasking != null) {
+            unmasking.onWrongSpotlight(accuser, accused);
+            return;
+        }
         accused.addEffect(new MobEffectInstance(MobEffects.GLOWING, 200, 0, false, false));
         accuser.sendSystemMessage(Component.literal("Somewhere, someone is clapping.")
                 .withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
@@ -998,14 +939,14 @@ public class Director {
             schedule(i * 4 + random.nextInt(3), () -> accuser.playNotifySound(SoundEvents.NOTE_BLOCK_HAT.value(),
                     SoundSource.HOSTILE, 0.6F, 1.6F + random.nextFloat() * 0.3F));
         }
-        // Standing ovation: it comes back sooner. (Doesn't count as a performance toward the finale.)
+        // Standing ovation: it comes back sooner.
         data.lastPerformanceMillis = Math.min(data.lastPerformanceMillis, System.currentTimeMillis() - data.intensity.cooldownMillis / 2);
         tension.applause();
         CastMember accusedMember = data.cast.get(accused.getUUID());
         if (accusedMember != null && accusedMember.isCast()) {
             String accuserName = accuser.getGameProfile().getName();
             data.addPlaybill(new PlaybillEntry(System.currentTimeMillis(), accusedMember.name, List.of(accuserName), List.of(), 0,
-                    accuserName + " put the real " + accusedMember.name + " in the spotlight. Standing ovation."), false);
+                    accuserName + " put the real " + accusedMember.name + " in the spotlight. Standing ovation."));
         }
         data.setDirty();
     }
@@ -1099,12 +1040,6 @@ public class Director {
     /** Stage manager's "cue end": private scenes stop too. */
     public void cutScenes() {
         contradictions.end();
-    }
-
-    /** Stage-manager cue: the comedy beat (a bow, or a dance behind their back). */
-    @Nullable
-    public String cueComedy(ServerPlayer target) {
-        return contradictions.comedy(target.getUUID());
     }
 
     /** Stage-manager cue: one scare, now. */
@@ -1220,11 +1155,6 @@ public class Director {
         Performance s = show;
         if (s == null) return;
         show = null;
-        Finale finale = Finale.BOW;
-        if (s.hunt != null) {
-            s.hunt.cleanup();
-            finale = s.hunt.outcome == null ? Finale.DRAW : s.hunt.outcome;
-        }
         if (reason.equals("exit") && !s.evidenceDone) leaveEvidence(s);
         if (!s.memberOnline && !s.identityDropped) {
             FakePresence.announceLeave(server, s.member);
@@ -1233,11 +1163,10 @@ public class Director {
         if (!s.body.isRemoved()) s.body.discard();
         long now = System.currentTimeMillis();
         // Caught in the spotlight: it rests twice as long before going on again.
-        data.lastPerformanceMillis = !s.finale && s.revealCause.startsWith("caught") ? now + data.intensity.cooldownMillis : now;
+        data.lastPerformanceMillis = s.revealCause.startsWith("caught") ? now + data.intensity.cooldownMillis : now;
         String exit = s.mischief.isEmpty() ? reason : reason + "; " + String.join("; ", s.mischief);
         data.addPlaybill(new PlaybillEntry(now, s.member.name, List.copyOf(s.witnesses),
                 List.copyOf(s.said), s.blocksPlaced, exit));
-        if (s.finale && s.revealed && !QUIET_ENDINGS.contains(reason)) finishRound(finale);
     }
 
     public boolean isPerforming() {

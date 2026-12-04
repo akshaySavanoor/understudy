@@ -4,18 +4,18 @@ import java.util.Locale;
 
 /** How often and how early the Understudy performs. */
 public enum Intensity {
-    //        samples lines cooldownMin chance/check lineTell sceneCooldownMin curtainAfter
+    //        samples lines cooldownMin chance/check lineTell sceneCooldownMin
     //        rehearsalMin dangerMin trapCooldownMin trapsPerSession minPlayMin
     //        quietSec buildGapSec relaxSec dreadRate sleeplessChance groupPeakGapSec
     //
     // Standard, first session: a small sign at ~10-15 min, the first sighting at ~25-40, the first real scare at ~45-60.
-    SUBTLE(   1200,   20,   120,        0.015,       0.05,    45,              12,
+    SUBTLE(   1200,   20,   120,        0.015,       0.05,    45,
               40,           120,       45,             1,              90,
               900,     150,        1500,    0.6,      0.15,           600),
-    STANDARD( 600,    10,   40,         0.04,        0.15,    15,              7,
+    STANDARD( 600,    10,   40,         0.04,        0.15,    15,
               20,           45,        20,             1,              45,
               420,     90,         720,     1.0,      0.3,            240),
-    CREATOR(  60,     3,    5,          0.25,        0.25,    2,               3,
+    CREATOR(  60,     3,    5,          0.25,        0.25,    2,
               3,            10,        3,              3,              5,
               90,      30,         240,     2.0,      0.6,            150);
 
@@ -30,8 +30,6 @@ public enum Intensity {
     public final double lineTellChance;
     /** How long a caught scene keeps the Understudy away. */
     public final long sceneCooldownMillis;
-    /** Performances (Stand-Ins and scenes) before the next Stand-In becomes the finale. */
-    public final int curtainAfter;
     /** Minutes of play at the start of round 1 with only small signs (steps, a knock, a torch going out). */
     public final int rehearsalMinutes;
     /** Minutes of play from the start of round 1 before traps, lures and the worst scares unlock. */
@@ -56,7 +54,7 @@ public enum Intensity {
     public final long groupPeakGapTicks;
 
     Intensity(int minSamples, int minLines, int cooldownMinutes, double chancePerCheck, double lineTellChance,
-              int sceneCooldownMinutes, int curtainAfter,
+              int sceneCooldownMinutes,
               int rehearsalMinutes, int dangerMinutes, int trapCooldownMinutes, int trapsPerSession, int minPlayMinutes,
               int quietSeconds, int buildGapSeconds, int relaxSeconds, double dreadRate, double sleeplessChance,
               int groupPeakGapSeconds) {
@@ -66,7 +64,6 @@ public enum Intensity {
         this.chancePerCheck = chancePerCheck;
         this.lineTellChance = lineTellChance;
         this.sceneCooldownMillis = sceneCooldownMinutes * 60_000L;
-        this.curtainAfter = curtainAfter;
         this.rehearsalMinutes = rehearsalMinutes;
         this.dangerMinutes = dangerMinutes;
         this.trapCooldownMillis = trapCooldownMinutes * 60_000L;

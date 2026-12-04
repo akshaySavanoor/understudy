@@ -58,9 +58,7 @@ class DataTest {
     void worldSettingsSurviveSaveAndLoad() {
         UnderstudyData data = new UnderstudyData();
         data.danger = dev.understudy.data.Danger.HURTS;
-        data.rounds = 5;
-        data.endless = true;
-        data.season.loss();
+        data.season.recordUnmasking(false);
         UUID target = UUID.randomUUID();
         data.markLureUsed(target, "vaa inga");
         UUID recast = UUID.randomUUID();
@@ -69,9 +67,7 @@ class DataTest {
         net.minecraft.nbt.CompoundTag tag = data.save(new net.minecraft.nbt.CompoundTag(), null);
         UnderstudyData copy = loadData(tag);
         assertEquals(dev.understudy.data.Danger.HURTS, copy.danger);
-        assertEquals(5, copy.rounds);
-        assertTrue(copy.endless);
-        assertEquals(1, copy.season.rage);
+        assertEquals(1, copy.season.unmaskingsLost);
         assertTrue(copy.lureUsed(target, "vaa inga"));
         assertFalse(copy.lureUsed(UUID.randomUUID(), "vaa inga"), "used per target, not globally");
         assertEquals(new UnderstudyData.Recast("survival", "minecraft:overworld", 1.5, 64, -3), copy.recast.get(recast));
@@ -103,9 +99,7 @@ class DataTest {
     void oldWorldsGetSafeDefaults() {
         UnderstudyData copy = loadData(new net.minecraft.nbt.CompoundTag());
         assertEquals(dev.understudy.data.Danger.HURTS, copy.danger);
-        assertEquals(3, copy.rounds);
-        assertFalse(copy.endless);
-        assertEquals(1, copy.season.round);
+        assertEquals(0, copy.season.unmaskings);
     }
 
     /** UnderstudyData.load is private (it's the SavedData factory); reach it the way the game does. */
@@ -134,7 +128,7 @@ class DataTest {
         data.pendingPlaybill.add(sam.id);
         data.addPlaybill(new PlaybillEntry(1, "Sam", List.of("Alex"), List.of("ok da"), 2, "exit"));
         data.addPlaybill(new PlaybillEntry(2, "Alex", List.of("Sam"), List.of("brb"), 0, "approached by Sam"));
-        data.addPlaybill(new PlaybillEntry(3, "Jordan", List.of("Alex"), List.of("hi"), 0, "exit"), false);
+        data.addPlaybill(new PlaybillEntry(3, "Jordan", List.of("Alex"), List.of("hi"), 0, "exit"));
 
         data.anonymise(sam);
 
@@ -143,6 +137,5 @@ class DataTest {
         assertFalse(all.contains("ok da"), "Sam's own words must go");
         assertTrue(all.contains("brb"), "other players' lines stay");
         assertFalse(data.pendingPlaybill.contains(sam.id));
-        assertEquals(2, data.performancesSinceCurtain, "a non-counting entry must not bring the finale closer");
     }
 }

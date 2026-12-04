@@ -117,7 +117,7 @@ public class UnderstudyEntity extends PathfinderMob {
         getNavigation().stop();
     }
 
-    /** Puts a costume (back) on: a friend's face and name. Used by the finale hunt to keep switching faces. */
+    /** Puts a costume (back) on: a friend's face and name. Used by the Unmasking to keep switching faces. */
     public void wearCostume(UUID castId, String castName) {
         entityData.set(TRUE_FORM, false);
         setCast(castId, castName);
@@ -190,6 +190,11 @@ public class UnderstudyEntity extends PathfinderMob {
         if (source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return super.hurt(source, amount);
         // Only a player hitting it counts as being "touched". Falls, fire, cactus and stray arrows do nothing.
         // A private body can only be touched by the one player who can see it (a friend's sweep attack doesn't count).
+        if (!level().isClientSide()) {
+            Director clone = UnderstudyMod.director();
+            // The Unmasking's clone keeps its own health: it can only be hurt while the Spotlight has it exposed.
+            if (clone != null && clone.onCloneHurt(this, source, amount)) return false;
+        }
         if (!level().isClientSide() && source.getEntity() instanceof ServerPlayer attacker && isVisibleTo(attacker)) {
             Director director = UnderstudyMod.director();
             if (director != null) director.onStandInTouched(this);

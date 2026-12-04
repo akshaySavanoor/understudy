@@ -4,11 +4,11 @@ import java.util.Locale;
 
 /** How physically dangerous the Understudy is allowed to be. */
 public enum Danger {
-    /** Creepy only: no traps, no lures, and the finale ends in a bow instead of a hunt. */
+    /** Creepy only: no traps, no lures. The Unmasking still comes, but nothing takes you below one heart. */
     OFF,
-    /** Traps and the hunt hurt, but never take a player below one heart. Being caught in the hunt = recast. */
+    /** Traps hurt but never kill. In the Unmasking a would-be death is a blackout (your things go in a chest). */
     HURTS,
-    /** Traps can kill from round 2 (or when it's angry), and the finale hunt can always kill. */
+    /** Traps can kill once the world has had its first Unmasking. The Unmasking itself still never kills. */
     LETHAL;
 
     public String id() {

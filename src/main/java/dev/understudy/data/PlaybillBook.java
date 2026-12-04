@@ -56,9 +56,9 @@ public final class PlaybillBook {
         SimpleDateFormat fmt = new SimpleDateFormat("MMM d, HH:mm");
         List<Filterable<Component>> pages = new ArrayList<>();
         Season season = data.season;
-        String run = season.ended ? "Closing night."
-                : "Round " + season.round + (data.endless ? "" : " of " + data.rounds) + "."
-                + (season.rage > 0 ? "\nIt is angry (" + season.rage + "/" + Season.MAX_RAGE + ")." : "");
+        String run = season.unmaskings == 0 ? "No Unmasking yet."
+                : "Unmaskings: " + season.unmaskings + " (" + season.unmaskingsWon + " seen through, "
+                + season.unmaskingsLost + " it walked away from).";
         pages.add(Filterable.passThrough(Component.literal("PLAYBILL\n\nEvery time the Understudy went on in someone's place.\n\n"
                 + bill.size() + " entr" + (bill.size() == 1 ? "y" : "ies") + ".\n" + run
                 + "\n\nThank you for rehearsing with me.")));

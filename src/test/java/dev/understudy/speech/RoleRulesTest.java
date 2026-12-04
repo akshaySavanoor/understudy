@@ -52,8 +52,8 @@ class RoleRulesTest {
         assertEquals(0, RoleRules.storyStage(Season.Stage.REHEARSAL, 0, false));
         assertEquals(0, RoleRules.storyStage(Season.Stage.PERFORMING, 0, false));
         assertEquals(1, RoleRules.storyStage(Season.Stage.DANGEROUS, 0, false));
-        assertEquals(2, RoleRules.storyStage(Season.Stage.PERFORMING, 1, false));
-        assertEquals(3, RoleRules.storyStage(Season.Stage.DANGEROUS, 2, false));
-        assertEquals(3, RoleRules.storyStage(Season.Stage.PERFORMING, 0, true));
+        assertEquals(2, RoleRules.storyStage(Season.Stage.DANGEROUS, 1, false), "after one Unmasking");
+        assertEquals(3, RoleRules.storyStage(Season.Stage.DANGEROUS, 2, false), "after two");
+        assertEquals(3, RoleRules.storyStage(Season.Stage.PERFORMING, 0, true), "during one");
     }
 }

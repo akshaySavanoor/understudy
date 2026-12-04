@@ -201,7 +201,7 @@ final class Nightmares {
     String fakeDeath(ServerPlayer p, CastMember member) {
         MutableComponent name = FakePresence.playerName(member.id, member.name);
         Component msg;
-        boolean byYou = director.data().season.rage > 0 ? random.nextFloat() < 0.5F : random.nextFloat() < 0.2F;
+        boolean byYou = director.data().season.unmaskingsLost > 0 ? random.nextFloat() < 0.5F : random.nextFloat() < 0.2F;
         if (byYou) {
             msg = Component.translatable("death.attack.player", name,
                     FakePresence.playerName(p.getUUID(), p.getGameProfile().getName()));
@@ -256,7 +256,7 @@ final class Nightmares {
                 new WrittenBookContent(Filterable.passThrough("Rehearsal notes"), "The Understudy", 0, pages, true));
         Books.give(p, book);
         Stagecraft.soundFor(p, SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, p.position(), 0.3F, 0.8F);
-        me.notesRound = director.data().season.round;
+        me.notesRound = director.data().season.unmaskings + 1;
         director.data().setDirty();
         note(p, null, "found their own rehearsal notes in their inventory");
         return null;
@@ -269,6 +269,6 @@ final class Nightmares {
     private void note(ServerPlayer p, @Nullable String castName, String what) {
         String name = p.getGameProfile().getName();
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), castName == null ? "nobody" : castName,
-                List.of(name), List.of(), 0, "only " + name + ": " + what), false);
+                List.of(name), List.of(), 0, "only " + name + ": " + what));
     }
 }

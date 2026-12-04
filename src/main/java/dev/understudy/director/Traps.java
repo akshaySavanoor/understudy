@@ -4,7 +4,6 @@ import dev.understudy.data.CastMember;
 import dev.understudy.data.PlaybillEntry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -109,7 +108,7 @@ public final class Traps {
         if (member == null || member.playTicks < director.data().intensity.minPlayTicks) return false;
         if (Stagecraft.nearSpawn((ServerLevel) player.level(), player.blockPosition())) return false;
         Long last = lastHauntMillis.get(player.getUUID());
-        return last == null || System.currentTimeMillis() - last >= director.scaled(director.data().intensity.trapCooldownMillis);
+        return last == null || System.currentTimeMillis() - last >= director.data().intensity.trapCooldownMillis;
     }
 
     boolean dangerousBudgetLeft(ServerPlayer player) {
@@ -331,7 +330,7 @@ public final class Traps {
         bait = null;
         director.illusions().dispel(b.targetId, target, b.wall);
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), b.castName == null ? "nobody" : b.castName,
-                List.of(b.targetName), List.of(), 0, "only " + b.targetName + " (trap): " + outcome), false);
+                List.of(b.targetName), List.of(), 0, "only " + b.targetName + " (trap): " + outcome));
     }
 
     void onPlayerLeft(UUID id) {
@@ -436,6 +435,6 @@ public final class Traps {
     private void note(ServerPlayer target, @Nullable String castName, String outcome) {
         String name = target.getGameProfile().getName();
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), castName == null ? "nobody" : castName,
-                List.of(name), List.of(), 0, "only " + name + " (trap): " + outcome), false);
+                List.of(name), List.of(), 0, "only " + name + " (trap): " + outcome));
     }
 }

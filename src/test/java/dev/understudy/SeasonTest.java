@@ -9,41 +9,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SeasonTest {
     @Test
-    void threeWinsReachTheTrueEnding() {
+    void unmaskingsAreCounted() {
         Season s = new Season();
-        assertEquals(Season.Result.NEXT_ROUND, s.win(3, false));
-        assertEquals(2, s.round);
-        assertEquals(Season.Result.NEXT_ROUND, s.win(3, false));
-        assertEquals(Season.Result.TRUE_ENDING, s.win(3, false));
-        assertTrue(s.ended);
-    }
-
-    @Test
-    void endlessNeverEnds() {
-        Season s = new Season();
-        for (int i = 0; i < 10; i++) assertEquals(Season.Result.NEXT_ROUND, s.win(3, true));
-        assertFalse(s.ended);
-        assertEquals(11, s.round);
-    }
-
-    @Test
-    void losingMakesItAngryAndKeepsTheRound() {
-        Season s = new Season();
-        for (int i = 0; i < 5; i++) assertEquals(Season.Result.ANGRIER, s.loss());
-        assertEquals(1, s.round, "a loss doesn't move the story on");
-        assertEquals(Season.MAX_RAGE, s.rage, "rage is capped");
-        assertEquals(0.4, s.cooldownFactor(), 1e-9);
-        s.win(3, false);
-        assertEquals(Season.MAX_RAGE - 1, s.rage, "winning calms it down");
-    }
-
-    @Test
-    void drawChangesNothingButTheCount() {
-        Season s = new Season();
-        assertEquals(Season.Result.DRAW, s.draw());
-        assertEquals(1, s.round);
-        assertEquals(0, s.rage);
-        assertEquals(1, s.draws);
+        s.playTicks = 5000;
+        assertEquals(Long.MAX_VALUE, s.minutesSinceUnmasking(), "never had one");
+        s.recordUnmasking(true);
+        s.recordUnmasking(false);
+        assertEquals(2, s.unmaskings);
+        assertEquals(1, s.unmaskingsWon);
+        assertEquals(1, s.unmaskingsLost);
+        s.playTicks += 90 * Season.TICKS_PER_MINUTE;
+        assertEquals(90, s.minutesSinceUnmasking());
     }
 
     private static void playMinutes(Season s, long minutes) {
@@ -54,7 +30,7 @@ class SeasonTest {
     void stagesUnlockOverPlayTime() {
         Season s = new Season();
         // standard: 20 min of small signs, sightings until minute 45, then everything
-        assertEquals(Season.Stage.REHEARSAL, s.stage(Intensity.STANDARD), "the round starts at the first tick");
+        assertEquals(Season.Stage.REHEARSAL, s.stage(Intensity.STANDARD), "the story starts at the first tick");
         playMinutes(s, 19);
         assertEquals(Season.Stage.REHEARSAL, s.stage(Intensity.STANDARD));
         playMinutes(s, 1);
@@ -65,17 +41,6 @@ class SeasonTest {
         creator.stage(Intensity.CREATOR);
         playMinutes(creator, 3);
         assertEquals(Season.Stage.PERFORMING, creator.stage(Intensity.CREATOR));
-    }
-
-    @Test
-    void laterRoundsComeBackFaster() {
-        Season s = new Season();
-        s.stage(Intensity.STANDARD);
-        playMinutes(s, 200);
-        s.win(3, false);
-        assertEquals(Season.Stage.REHEARSAL, s.stage(Intensity.STANDARD), "a short rest after a win");
-        playMinutes(s, 5);
-        assertEquals(Season.Stage.DANGEROUS, s.stage(Intensity.STANDARD), "round 2 skips the slow build-up");
     }
 
     @Test
@@ -91,33 +56,40 @@ class SeasonTest {
     }
 
     @Test
-    void roundOneTrapsNeverKill() {
+    void trapsOnlyKillAfterTheFirstUnmasking() {
         Season s = new Season();
         assertFalse(s.lethalTraps(Danger.LETHAL));
-        s.win(3, false);
+        s.recordUnmasking(true);
         assertTrue(s.lethalTraps(Danger.LETHAL));
         assertFalse(s.lethalTraps(Danger.HURTS));
-        Season angry = new Season();
-        angry.loss();
-        angry.loss();
-        assertTrue(angry.lethalTraps(Danger.LETHAL), "an angry round 1 can kill");
     }
 
     @Test
     void survivesSaveAndLoad() {
         Season s = new Season();
-        s.win(5, false);
-        s.loss();
-        s.draw();
-        s.roundStartTicks = 42;
+        s.playTicks = 99_000;
+        s.storyStartTicks = 42;
+        s.recordUnmasking(false);
         Season copy = Season.load(s.save());
-        assertEquals(s.round, copy.round);
-        assertEquals(s.wins, copy.wins);
-        assertEquals(s.losses, copy.losses);
-        assertEquals(s.draws, copy.draws);
-        assertEquals(s.rage, copy.rage);
-        assertEquals(42, copy.roundStartTicks);
-        assertEquals(1, Season.load(new net.minecraft.nbt.CompoundTag()).round, "old worlds start at round 1");
+        assertEquals(99_000, copy.playTicks);
+        assertEquals(42, copy.storyStartTicks);
+        assertEquals(1, copy.unmaskings);
+        assertEquals(1, copy.unmaskingsLost);
+        assertEquals(99_000, copy.lastUnmaskingTicks);
+    }
+
+    @Test
+    void oldFinalesCountAsUnmaskings() {
+        net.minecraft.nbt.CompoundTag old = new net.minecraft.nbt.CompoundTag();
+        old.putInt("round", 2);
+        old.putInt("wins", 1);
+        old.putInt("losses", 2);
+        old.putInt("rage", 2);
+        old.putLong("roundStart", 7);
+        Season s = Season.load(old);
+        assertEquals(3, s.unmaskings);
+        assertEquals(1, s.unmaskingsWon);
+        assertEquals(7, s.storyStartTicks);
     }
 
     @Test
