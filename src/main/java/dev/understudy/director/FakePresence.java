@@ -75,6 +75,15 @@ public final class FakePresence {
         viewer.connection.send(addRow(member, latency, listed));
     }
 
+    /** A real connection's ping wanders. A frozen number in the tab list is a tell. */
+    public static ClientboundPlayerInfoUpdatePacket latencyUpdate(CastMember member, int latency) {
+        ClientboundPlayerInfoUpdatePacket packet = new ClientboundPlayerInfoUpdatePacket(
+                EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY), List.of());
+        ((PlayerInfoUpdatePacketAccessor) packet).understudy$setEntries(List.of(
+                new ClientboundPlayerInfoUpdatePacket.Entry(member.id, null, true, latency, GameType.SURVIVAL, null, null)));
+        return packet;
+    }
+
     public static void hideRow(MinecraftServer server, UUID id) {
         server.getPlayerList().broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(id)));
     }

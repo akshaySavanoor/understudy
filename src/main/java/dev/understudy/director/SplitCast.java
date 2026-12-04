@@ -59,8 +59,8 @@ public final class SplitCast {
 
     private final Director director;
     private final RandomSource random = RandomSource.create();
-    /** Evidence blocks that exist only on one player's screen. */
-    private final List<Illusion> illusions = new ArrayList<>();
+    /** Each viewer's current evidence block (the fake itself lives in {@link Illusions}). */
+    private final Map<UUID, BlockPos> evidence = new java.util.HashMap<>();
     @Nullable private Watch watch;
     @Nullable private Flicker flicker;
 
@@ -242,13 +242,15 @@ public final class SplitCast {
         if (spot == null) return "No free spot near " + viewer.getGameProfile().getName() + ".";
 
         BlockState state = block.defaultBlockState();
-        viewer.connection.send(new ClientboundBlockUpdatePacket(spot, state));
-        Illusion illusion = new Illusion(viewer.getUUID(), level, spot.immutable());
-        illusions.add(illusion);
-        BlockPos placed = illusion.pos();
+        BlockPos placed = spot.immutable();
+        UUID viewerId = viewer.getUUID();
+        director.illusions().show(viewer, placed, state);
+        evidence.put(viewerId, placed);
         // The real world never changed. Touching it shows the truth (see onTouchBlock); otherwise it fades later.
         director.schedule(EVIDENCE_LIFETIME_TICKS, () -> {
-            if (illusions.remove(illusion)) dispel(illusion);
+            if (evidence.remove(viewerId, placed)) {
+                director.illusions().dispel(viewerId, director.server().getPlayerList().getPlayer(viewerId), placed);
+            }
         });
         record(member, viewer.getGameProfile().getName(), List.of(), 1, Kind.EVIDENCE,
                 "a block only they could see at " + placed.toShortString());
@@ -461,31 +463,16 @@ public final class SplitCast {
         if (watch != null && watch.body == body && !watch.revealed) endWatch("vanished when touched");
     }
 
-    private record Illusion(UUID viewerId, ServerLevel level, BlockPos pos) {}
-
     /**
-     * The viewer hit or clicked a block. If it's one of their illusions, send the real block right now: the client
-     * predicted breaking it, and when the server acknowledges that it restores whatever it last heard from the server.
-     * Without this the last thing it heard was the fake block, so the "broken" evidence came straight back.
+     * The viewer hit or clicked a block. If it's their evidence, the real block is sent right now: the client predicted
+     * breaking it, and when the server acknowledges that it restores whatever it last heard from the server.
      */
     void onTouchBlock(ServerPlayer player, BlockPos pos) {
-        for (int i = illusions.size() - 1; i >= 0; i--) {
-            Illusion il = illusions.get(i);
-            if (il.viewerId().equals(player.getUUID()) && il.pos().equals(pos) && il.level() == player.level()) {
-                illusions.remove(i);
-                Stagecraft.resend(player, il.level(), il.pos());
-            }
-        }
-    }
-
-    private void dispel(Illusion il) {
-        ServerPlayer v = director.server().getPlayerList().getPlayer(il.viewerId());
-        if (v != null) Stagecraft.resend(v, il.level(), il.pos());
+        if (evidence.remove(player.getUUID(), pos)) director.illusions().dispel(player.getUUID(), player, pos);
     }
 
     void onPlayerLeft(UUID id) {
-        // Rejoining reloads the chunks from the server, so their illusions are gone anyway.
-        illusions.removeIf(il -> il.viewerId().equals(id));
+        evidence.remove(id);
         if (watch != null && (watch.viewerId.equals(id))) endWatch("the viewer left");
         if (flicker != null && (flicker.viewerId.equals(id) || flicker.member.id.equals(id))) endFlicker("someone left");
     }

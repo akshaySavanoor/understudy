@@ -237,7 +237,7 @@ final class Nightmares {
         } else {
             msg = Component.translatable(DEATHS[random.nextInt(DEATHS.length)], name);
         }
-        p.sendSystemMessage(msg);
+        director.contradictions().deathLie(p, member, msg);
         note(p, member.name, "was told " + member.name + " died" + (byYou ? ", killed by them" : "") + ". " + member.name + " was fine");
         return null;
     }
@@ -299,7 +299,7 @@ final class Nightmares {
         ItemStack book = new ItemStack(Items.WRITTEN_BOOK);
         book.set(DataComponents.WRITTEN_BOOK_CONTENT,
                 new WrittenBookContent(Filterable.passThrough("Rehearsal notes"), "The Understudy", 0, pages, true));
-        if (!p.getInventory().add(book)) p.drop(book, false);
+        Books.give(p, book);
         Stagecraft.soundFor(p, SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, p.position(), 0.3F, 0.8F);
         me.notesRound = director.data().season.round;
         director.data().setDirty();

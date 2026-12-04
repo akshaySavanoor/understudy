@@ -85,6 +85,7 @@ final class Insomnia {
         final long start;
         final int maxTicks;
         boolean seen;
+        long risenAt = -1;
 
         Vision(UUID viewerId, ServerLevel level, UnderstudyEntity body, long start, int maxTicks) {
             this.viewerId = viewerId;
@@ -289,10 +290,37 @@ final class Insomnia {
             endVision();
             return;
         }
+        if (v.risenAt >= 0) {
+            // It sat up: it stares at them for a moment, then it's gone.
+            v.body.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, viewer.getEyePosition());
+            if (director.ticks() - v.risenAt > 30) {
+                Stagecraft.soundFor(viewer, SoundEvents.ALLAY_ITEM_TAKEN, SoundSource.HOSTILE, v.body.position(), 0.6F, 0.4F);
+                endVision();
+            }
+            return;
+        }
+        BlockPos bed = v.body.getSleepingPos().orElse(null);
+        if (bed == null || !v.level.isLoaded(bed) || !(v.level.getBlockState(bed).getBlock() instanceof BedBlock)) {
+            // The bed was broken (or pushed, burnt, blown up) under it.
+            rise(v, viewer);
+            return;
+        }
         boolean looking = SplitCast.isLookingAt(viewer, v.body)
                 || viewer.getViewVector(1.0F).dot(v.body.position().subtract(viewer.getEyePosition()).normalize()) > 0.6;
         if (looking) v.seen = true;
         else if (v.seen && age > 20) endVision();   // looked away: gone
+    }
+
+    private void rise(Vision v, ServerPlayer viewer) {
+        v.risenAt = director.ticks();
+        BlockPos at = v.body.getSleepingPos().orElse(v.body.blockPosition());
+        v.body.stopSleeping();
+        v.body.setPose(Pose.STANDING);
+        v.body.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+        v.body.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, viewer.getEyePosition());
+        Stagecraft.stopMusic(viewer);
+        Stagecraft.soundFor(viewer, SoundEvents.WOOL_BREAK, SoundSource.HOSTILE, v.body.position(), 0.8F, 0.5F);
+        note(viewer, "broke the bed it was sleeping in. It sat up and looked at them");
     }
 
     private void endVision() {

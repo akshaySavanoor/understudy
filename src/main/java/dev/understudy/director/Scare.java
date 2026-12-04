@@ -33,8 +33,12 @@ enum Scare {
     TOUCH(Tier.BUILD, Season.Stage.DANGEROUS, false),
     FAKE_DEATH(Tier.BUILD, Season.Stage.DANGEROUS, false),
     FUMBLE(Tier.BUILD, Season.Stage.DANGEROUS, true),
+    ADVANCEMENT(Tier.BUILD, Season.Stage.PERFORMING, false),
+    COMPASS(Tier.BUILD, Season.Stage.PERFORMING, false),
+    FORGERY(Tier.BUILD, Season.Stage.PERFORMING, false),
     // ---- peak: fear
     WATCH(Tier.PEAK, Season.Stage.PERFORMING, false),
+    SPLIT(Tier.PEAK, Season.Stage.PERFORMING, false),
     FLICKER(Tier.PEAK, Season.Stage.PERFORMING, false),
     MIRROR(Tier.PEAK, Season.Stage.PERFORMING, false),
     LIGHTS_OUT(Tier.PEAK, Season.Stage.PERFORMING, false),
@@ -90,6 +94,10 @@ enum Scare {
             case FAKE_DEATH -> s.friendOnlineFar ? 1 : 0;
             case FUMBLE -> s.alone && s.onGround && !s.inWater && !s.hostileNear && !s.lowHealth ? 1 : 0;
             case WATCH -> s.friendFar ? 3 : 0;
+            case SPLIT -> s.companionCast ? 5 : 0;
+            case ADVANCEMENT -> s.friendOnline ? 2 : 0;
+            case COMPASS -> s.friendWithLines && !s.atBase ? 1 : 0;
+            case FORGERY -> s.friendWithLines ? 2 : 0;
             case FLICKER -> s.friendVisible ? 5 : 0;
             case MIRROR -> s.isCast && s.mirrorLeft ? 2 : 0;
             case LIGHTS_OUT -> s.torches ? (s.underground || s.night ? 4 : 2) : 0;

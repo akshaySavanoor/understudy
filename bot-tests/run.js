@@ -514,6 +514,209 @@ test('standin (Sam leaves, "Sam" comes back)', async () => {
     return `joined: yes; first line: ${said || '(none within 60 s)'}; bodies seen: ${bodies.length}`;
 });
 
+// ---------------------------------------------------------------- v0.7
+
+function titlesSince(bot, t) { return bot.since(t, 'set_title_text').map(p => JSON.stringify(p.data.text)); }
+function actionbarSince(bot, t) { return bot.since(t, /action_bar/).map(p => JSON.stringify(p.data.text)).slice(-3); }
+function itemCount(bot, name) { return bot.bot.inventory.items().filter(i => i.name === name).reduce((n, i) => n + i.count, 0); }
+
+test('v07:fairplay (minimap code on join)', async () => {
+    const all = A.chat.map(c => c.text).join(' | ');
+    check(/theatre is open/i.test(all), 'no fair-play line in Alex chat: ' + all.slice(0, 300));
+    return 'join line present';
+});
+
+test('v07:book on screen (full inventory: opened, never dropped)', async () => {
+    await cue('cue end', 300);
+    await tp(A, 0, -60, -60);
+    await S.cmd('clear Alex');
+    await S.cmd('give Alex minecraft:cobblestone 2304', 1200);
+    const t = A.mark();
+    const out = await cue('cue haunt Alex notes', 1500);
+    await sleep(1000);
+    const { mcData } = require('./lib');
+    const opened = A.since(t, 'open_book').length;
+    const dropped = A.since(t, 'spawn_entity').filter(p => mcData.entities[p.data.type] && mcData.entities[p.data.type].name === 'item').length;
+    const book = itemCount(A, 'written_book');
+    await S.cmd('clear Alex');
+    check(opened > 0, 'book not opened on screen. Console: ' + out);
+    check(dropped === 0, `${dropped} item(s) dropped on the ground`);
+    check(book === 0, 'a book got into a full inventory?');
+    return `opened on screen, nothing dropped (${out})`;
+});
+
+test('v07:bed clone rises when the bed is broken', async () => {
+    await cue('cue end', 300);
+    await S.cmd('time set 18000');
+    await tp(A, BASE.bedFoot.x + 0.5, -60, BASE.bedFoot.z - 1.5);
+    await sleep(3000);
+    await cue('cue bed Alex occupied');
+    const t = A.mark();
+    try { await A.bot.sleep(A.bot.blockAt(BASE.bedHead)); } catch (e) { /* refused: expected */ }
+    const body = await A.waitUntil(() => moddedSpawns(A, t)[0], 4000);
+    check(body, 'no body in the bed');
+    const t2 = A.mark();
+    await S.cmd(`setblock ${BASE.bedHead.x} -60 ${BASE.bedHead.z} minecraft:air`, 300);
+    const gone = await A.waitUntil(() => removed(A, t2, body.id), 8000);
+    const meta = A.since(t2, 'entity_metadata').filter(p => p.data.entityId === body.id).length;
+    const sounds = counts(A.soundsSince(t2));
+    await S.cmd(`setblock ${BASE.bedFoot.x} -60 ${BASE.bedFoot.z} minecraft:red_bed[facing=south,part=foot]`);
+    await S.cmd(`setblock ${BASE.bedHead.x} -60 ${BASE.bedHead.z} minecraft:red_bed[facing=south,part=head]`);
+    await S.cmd('time set 1000');
+    check(gone, 'the body stayed after the bed was gone');
+    check(meta > 0, 'it never sat up (no pose/metadata change before leaving)');
+    return `rose (${meta} metadata updates), then gone; sounds ${JSON.stringify(sounds)}`;
+});
+
+test('v07:split (Sam beside Alex; Alex sees another Sam waving)', async () => {
+    await cue('cue end', 300);
+    await S.cmd('time set 1000');
+    await tp(A, 0, -60, -80, 180);
+    await tp(B, 2, -60, -80, 180);
+    await sleep(800);
+    const t = A.mark();
+    const out = await cue('cue haunt Alex split', 2000);
+    const bodies = moddedSpawns(A, t);
+    check(bodies.length > 0, 'no waving figure. Console: ' + out);
+    privateCheck(t);
+    return `figure ${bodies[0].pos.distanceTo(A.bot.entity.position).toFixed(0)} blocks away; Sam saw nothing`;
+});
+
+test('v07:death lie (death message and a body; Sam is fine)', async () => {
+    await cue('cue end', 300);
+    await tp(A, 0, -60, -80, 180);
+    await tp(B, -60, -60, -60);
+    await sleep(500);
+    const t = A.mark();
+    const out = await cue('cue haunt Alex fake-death', 2000);
+    const chat = A.chatSince(t);
+    const bodies = moddedSpawns(A, t);
+    check(chat.some(c => /Sam/.test(c)), 'no death message. Console: ' + out + ' chat: ' + chat);
+    check(!B.chatSince(t).some(c => /Sam (was|died|fell|drowned|tried)/.test(c)), 'PRIVACY: Sam saw the death message');
+    privateCheck(t);
+    return `"${chat.find(c => /Sam/.test(c))}", body: ${bodies.length ? bodies[0].pos.floored() : 'none (message only)'}`;
+});
+
+test('v07:false advancement', async () => {
+    const t = A.mark();
+    const out = await cue('cue haunt Alex advancement', 1500);
+    const chat = A.chatSince(t);
+    const line = chat.find(c => /Sam has (made|reached|completed)/.test(c));
+    check(line, 'no fake advancement. Console: ' + out + ' chat: ' + chat);
+    check(!B.chatSince(t).some(c => /has (made|reached|completed)/.test(c)), 'PRIVACY: Sam saw it');
+    return line;
+});
+
+test('v07:compass named after Sam (and a sign where it points)', async () => {
+    const t = A.mark();
+    const out = await cue('cue haunt Alex compass', 1500);
+    const compass = await A.waitUntil(() => A.bot.inventory.items().find(i => i.name === 'compass'), 3000);
+    check(compass, 'no compass. Console: ' + out);
+    let detail = `compass "${compass.customName || compass.displayName}"`;
+    const lt = (compass.components || []).find(c => /lodestone/.test(c.type));
+    const loc = lt && lt.data && (lt.data.globalPosition || lt.data.target || {}).location;
+    if (loc) {
+        await tp(A, loc.x + 10, -60, loc.z + 10);
+        await sleep(3000);
+        const sign = A.blocksSince(t).find(b => /sign/.test(b.name));
+        detail += sign ? `; found ${sign.name} at ${sign.pos}` : '; no sign seen near the target';
+    } else detail += '; (target not readable by the bot)';
+    await S.cmd('clear Alex minecraft:compass');
+    return detail;
+});
+
+test('v07:forgery (a sign or a book in Sam\'s words)', async () => {
+    await tp(A, 0, -60, -80, 180);
+    const t = A.mark();
+    const out = await cue('cue haunt Alex forgery', 2000);
+    check(/Cued/.test(out), 'forgery failed: ' + out);
+    const sign = A.blocksSince(t).find(b => /sign/.test(b.name));
+    return sign ? `${sign.name} at ${sign.pos}` : 'book placed in a chest (' + out + ')';
+});
+
+test('v07:comedy (a bow, or a dance behind your back)', async () => {
+    await cue('cue end', 300);
+    await tp(A, 0, -60, -80, 180);
+    await tp(B, 0, -60, -70, 180);
+    await sleep(800);
+    const t = A.mark();
+    const out = await cue('cue comedy Alex', 1500);
+    await sleep(1000);
+    const a = moddedSpawns(A, t), b = moddedSpawns(B, t);
+    check(a.length + b.length > 0, 'nothing appeared. Console: ' + out);
+    check(!(a.length && b.length), 'both of them saw it');
+    return a.length ? `bow: Alex saw their own double ${a[0].pos.distanceTo(A.bot.entity.position).toFixed(0)} blocks away; sounds ${JSON.stringify(counts(A.soundsSince(t)))}`
+        : 'dance: Sam saw a second Alex behind Alex; Alex saw nothing';
+});
+
+test('v07:cue greeting performed (crouch at Sam while watched, then vanish)', async () => {
+    await cue('cue end', 300);
+    await S.cmd('clear Alex');
+    await tp(B, 0.5, -60, -99.5, 0);       // Sam faces south
+    await tp(A, 0.5, -60, -96.5, 180);     // Alex 3 blocks south, faces Sam
+    await sleep(800);
+    const t = A.mark();
+    const out = await cue('cue dare Alex greeting', 1500);
+    check(/written/i.test(out), 'no cue: ' + out);
+    check(A.since(t, 'open_book').length > 0, 'the cue card never opened');
+    check(B.chatSince(t).length === 0, 'PRIVACY: Sam got ' + B.chatSince(t));
+    await B.lookAt(A.bot.entity.position.offset(0, 1.5, 0));
+    for (let i = 0; i < 5; i++) {
+        A.bot.setControlState('sneak', true); await sleep(400);
+        A.bot.setControlState('sneak', false); await sleep(400);
+    }
+    await sleep(600);
+    await tp(A, 386.5, CAVE.hall.y, 0.5);   // gone: far away, behind stone
+    const done = await A.waitUntil(() => titlesSince(A, t).some(x => /Bravo/.test(x)), 5000);
+    const diamonds = itemCount(A, 'diamond');
+    check(done, 'never performed. titles: ' + titlesSince(A, t) + ' actionbar: ' + actionbarSince(A, t));
+    check(diamonds >= 4, 'reward missing: ' + diamonds + ' diamonds');
+    return `card opened, performed, ${diamonds} diamonds; perk: ${A.chatSince(t).slice(-2).join(' / ')}`;
+});
+
+test('v07:cue touch blown (hit Sam while Sam faces you)', async () => {
+    await tp(B, 0.5, -60, -99.5, 0);
+    await tp(A, 0.5, -60, -97.5, 180);
+    await sleep(800);
+    const t = A.mark();
+    const out = await cue('cue dare Alex touch', 1500);
+    check(/written/i.test(out), 'no cue: ' + out);
+    const sam = A.bot.players.Sam && A.bot.players.Sam.entity;
+    check(sam, 'Alex cannot see Sam');
+    await A.lookAt(sam.position.offset(0, 1.5, 0));
+    A.bot.attack(sam);
+    const blown = await A.waitUntil(() => titlesSince(A, t).some(x => /blown/i.test(x)), 4000);
+    check(blown, 'not blown. titles: ' + titlesSince(A, t) + ' actionbar: ' + actionbarSince(A, t));
+    return titlesSince(A, t).join(' | ') + ' / ' + A.chatSince(t).slice(-1);
+});
+
+test('v07:cue generated from the moment (any kind)', async () => {
+    await tp(B, 0.5, -60, -99.5, 0);
+    await tp(A, 0.5, -60, -80.5, 180);
+    const t = A.mark();
+    const out = await cue('cue dare Alex', 1500);
+    check(/written/i.test(out), 'no cue fits: ' + out);
+    const card = A.chatSince(t).find(c => /Your cue/.test(c));
+    check(card, 'no cue line in chat');
+    await sleep(2000);
+    const bar = actionbarSince(A, t);
+    await cue('cue end', 500);
+    return `${card} | ${bar.slice(-1)}`;
+});
+
+test('v07:nightfall title card + event log', async () => {
+    const t = A.mark();
+    await S.cmd('time set ' + (24000 * 7 + 14000), 3000);
+    const card = await A.waitUntil(() => titlesSince(A, t).find(x => /ACT/.test(x)), 4000);
+    await S.cmd('time set 1000', 1500);
+    check(card, 'no title card. titles: ' + titlesSince(A, t));
+    const log = path.join(__dirname, 'server', 'world', 'understudy', 'events.log');
+    check(fs.existsSync(log), 'no events.log');
+    const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
+    check(lines.some(l => /ACT/.test(l)), 'title card not in the event log');
+    return `${card} | events.log: ${lines.length} lines, last: ${lines[lines.length - 1]}`;
+});
+
 test('director runs by itself (creator intensity, alone in the dark)', async () => {
     await cue('intensity creator');
     await tp(B, -300, -60, -300);

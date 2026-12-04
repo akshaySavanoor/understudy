@@ -56,6 +56,14 @@ public final class UnderstudyCommands {
                                 .then(literal("on").executes(c -> voice(c, true)))
                                 .then(literal("off").executes(c -> voice(c, false)))))
                 .then(literal("forget").then(literal("me").executes(UnderstudyCommands::forget)))
+                .then(literal("cues")
+                        .then(literal("on").executes(c -> cues(c, true)))
+                        .then(literal("off").executes(c -> cues(c, false))))
+                .then(literal("card").executes(c -> result(c, director(c).cues().reread(c.getSource().getPlayerOrException()), "The card is open."))
+                        .then(literal("choose").then(argument("name", StringArgumentType.word())
+                                .executes(c -> result(c, director(c).cues().choose(c.getSource().getPlayerOrException(),
+                                        StringArgumentType.getString(c, "name")), "So be it. It goes after "
+                                        + StringArgumentType.getString(c, "name") + " next.")))))
                 .then(literal("status").executes(UnderstudyCommands::status))
                 .then(literal("cue").requires(s -> s.hasPermission(2))
                         .then(literal("standin").then(argument("cast", StringArgumentType.word())
@@ -101,11 +109,22 @@ public final class UnderstudyCommands {
                                                     kind.equalsIgnoreCase("steal") ? name + "'s bed is gone. Check the Playbill for where it went."
                                                             : "The next time " + name + " tries to sleep at night: " + kind + ".");
                                         }))))
+                        .then(literal("comedy").then(argument("target", EntityArgument.player())
+                                .executes(c -> result(c, director(c).cueComedy(EntityArgument.getPlayer(c, "target")), "Encore."))))
+                        .then(literal("dare").then(argument("target", EntityArgument.player())
+                                .executes(c -> result(c, director(c).cues().dare(EntityArgument.getPlayer(c, "target"), null),
+                                        "Cue written for " + EntityArgument.getPlayer(c, "target").getGameProfile().getName() + "."))
+                                .then(argument("kind", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(dev.understudy.director.Cues.kindIds(), b))
+                                        .executes(c -> result(c, director(c).cues().dare(EntityArgument.getPlayer(c, "target"),
+                                                StringArgumentType.getString(c, "kind")), "Cue written for "
+                                                + EntityArgument.getPlayer(c, "target").getGameProfile().getName() + ".")))))
                         .then(literal("echo").then(argument("target", EntityArgument.player())
                                 .executes(c -> result(c, director(c).cueEcho(EntityArgument.getPlayer(c, "target")),
                                         "Their footsteps will follow them for a while."))))
                         .then(literal("end").executes(c -> {
                             director(c).splitCast().end("cut by stage manager");
+                            director(c).cues().cancelAll();
                             director(c).endShow("cut by stage manager");
                             c.getSource().sendSuccess(() -> Component.literal("Curtain."), false);
                             return 1;
@@ -139,6 +158,16 @@ public final class UnderstudyCommands {
                             data.setDirty();
                             c.getSource().sendSuccess(() -> Component.literal("The true ending comes after " + data.rounds
                                     + " finale win(s)" + (data.endless ? " (but endless mode is on)." : ".")), false);
+                            return 1;
+                        })))
+                .then(literal("fairplay").requires(s -> s.hasPermission(2))
+                        .then(argument("value", BoolArgumentType.bool()).executes(c -> {
+                            UnderstudyData data = director(c).data();
+                            data.fairPlay = BoolArgumentType.getBool(c, "value");
+                            data.setDirty();
+                            c.getSource().sendSuccess(() -> Component.literal(data.fairPlay
+                                    ? "Minimap fair play on: Xaero's radar and cave mode are switched off for players who join."
+                                    : "Minimap fair play off (players already online keep it until they rejoin)."), false);
                             return 1;
                         })))
                 .then(literal("endless").requires(s -> s.hasPermission(2))
@@ -193,6 +222,12 @@ public final class UnderstudyCommands {
                 + "Voice allowed: the Understudy may keep up to 16 short clips of your proximity voice (never groups or whispers). /understudy consent voice off deletes them.";
         else msg = "Voice off. All stored clips of your voice were deleted.";
         c.getSource().sendSuccess(() -> Component.literal(msg), false);
+        return 1;
+    }
+
+    private static int cues(CommandContext<CommandSourceStack> c, boolean on) throws CommandSyntaxException {
+        director(c).cues().setOptOut(c.getSource().getPlayerOrException().getUUID(), !on);
+        c.getSource().sendSuccess(() -> Component.literal(on ? "You may get cues." : "You won't get cues. Nobody else is told."), false);
         return 1;
     }
 

@@ -45,6 +45,18 @@ public class UnderstudyData extends SavedData {
     public final Set<String> usedLures = new LinkedHashSet<>();
     /** Players the Understudy replaced in a finale hunt, and how to give them back afterwards. */
     public final Map<UUID, Recast> recast = new HashMap<>();
+    /** Send Xaero's minimap fair-play code on join (no entity radar, no cave mode), so the radar can't spot it. */
+    public boolean fairPlay = true;
+    /** Players who silently opted out of cue cards. */
+    public final Set<UUID> cuesOff = new HashSet<>();
+    /** Cue cards per player: [performed, blown]. */
+    public final Map<UUID, int[]> cueStats = new HashMap<>();
+    /** Who the Understudy has announced it will play next ("Tonight it plays: Sam"), or null. */
+    @org.jetbrains.annotations.Nullable public UUID nextRole;
+    /** The last night number that got its title card. */
+    public long lastTitledNight = Long.MIN_VALUE;
+    /** Not saved: the event log listens here. */
+    public transient java.util.function.Consumer<PlaybillEntry> playbillListener;
 
     /** Where a recast player goes back to, and in which game mode, once the hunt is over. */
     public record Recast(String gameMode, String dimension, double x, double y, double z) {
@@ -95,6 +107,7 @@ public class UnderstudyData extends SavedData {
     /** @param countsAsPerformance false for entries (like a wrong Spotlight) that shouldn't bring the finale closer */
     public void addPlaybill(PlaybillEntry entry, boolean countsAsPerformance) {
         playbill.add(entry);
+        if (playbillListener != null) playbillListener.accept(entry);
         if (countsAsPerformance) performancesSinceCurtain++;
         while (playbill.size() > MAX_PLAYBILL) playbill.remove(0);
         setDirty();
@@ -148,6 +161,15 @@ public class UnderstudyData extends SavedData {
         ListTag recastTags = new ListTag();
         recast.forEach((id, r) -> recastTags.add(r.save(id)));
         tag.put("recast", recastTags);
+        tag.putBoolean("fairPlay", fairPlay);
+        ListTag off = new ListTag();
+        for (UUID id : cuesOff) off.add(net.minecraft.nbt.NbtUtils.createUUID(id));
+        tag.put("cuesOff", off);
+        CompoundTag stats = new CompoundTag();
+        cueStats.forEach((id, v) -> stats.putIntArray(id.toString(), v));
+        tag.put("cueStats", stats);
+        if (nextRole != null) tag.putUUID("nextRole", nextRole);
+        tag.putLong("lastTitledNight", lastTitledNight);
         return tag;
     }
 
@@ -182,6 +204,15 @@ public class UnderstudyData extends SavedData {
             CompoundTag ct = (CompoundTag) t;
             data.recast.put(ct.getUUID("id"), Recast.load(ct));
         }
+        data.fairPlay = !tag.contains("fairPlay") || tag.getBoolean("fairPlay");
+        for (Tag t : tag.getList("cuesOff", Tag.TAG_INT_ARRAY)) data.cuesOff.add(net.minecraft.nbt.NbtUtils.loadUUID(t));
+        CompoundTag stats = tag.getCompound("cueStats");
+        for (String k : stats.getAllKeys()) {
+            int[] v = stats.getIntArray(k);
+            if (v.length == 2) data.cueStats.put(UUID.fromString(k), v);
+        }
+        if (tag.hasUUID("nextRole")) data.nextRole = tag.getUUID("nextRole");
+        data.lastTitledNight = tag.contains("lastTitledNight") ? tag.getLong("lastTitledNight") : Long.MIN_VALUE;
         return data;
     }
 }

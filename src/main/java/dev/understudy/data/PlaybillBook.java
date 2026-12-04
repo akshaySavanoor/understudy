@@ -18,6 +18,61 @@ public final class PlaybillBook {
 
     private PlaybillBook() {}
 
+    /** The awards page: who it haunted most, who it played most, the best (and worst) actor among the cast. */
+    @org.jetbrains.annotations.Nullable
+    static String awards(UnderstudyData data) {
+        java.util.Map<String, Integer> haunted = new java.util.HashMap<>();
+        java.util.Map<String, Integer> played = new java.util.HashMap<>();
+        for (PlaybillEntry e : data.playbill) {
+            for (String w : e.witnesses()) haunted.merge(w, 1, Integer::sum);
+            if (!"nobody".equals(e.castName())) played.merge(e.castName(), 1, Integer::sum);
+        }
+        String bestActor = null, worstActor = null;
+        int best = 0, worst = 0;
+        for (java.util.Map.Entry<java.util.UUID, int[]> e : data.cueStats.entrySet()) {
+            CastMember m = data.cast.get(e.getKey());
+            if (m == null) continue;
+            if (e.getValue()[0] > best) {
+                best = e.getValue()[0];
+                bestActor = m.name;
+            }
+            if (e.getValue()[1] > worst) {
+                worst = e.getValue()[1];
+                worstActor = m.name;
+            }
+        }
+        StringBuilder b = new StringBuilder("AWARDS\n");
+        int n = 0;
+        String h = top(haunted);
+        if (h != null) {
+            b.append("\nMost haunted:\n  ").append(h).append(" (").append(haunted.get(h)).append(")\n");
+            n++;
+        }
+        String p = top(played);
+        if (p != null) {
+            b.append("\nMost impersonated:\n  ").append(p).append(" (").append(played.get(p)).append(")\n");
+            n++;
+        }
+        if (bestActor != null) {
+            b.append("\nBest performance:\n  ").append(bestActor).append(" (").append(best).append(" cue").append(best == 1 ? "" : "s").append(")\n");
+            n++;
+        }
+        if (worstActor != null) {
+            b.append("\nMissed their cue:\n  ").append(worstActor).append(" (").append(worst).append(")\n");
+            n++;
+        }
+        return n == 0 ? null : b.toString();
+    }
+
+    @org.jetbrains.annotations.Nullable
+    private static String top(java.util.Map<String, Integer> counts) {
+        String top = null;
+        for (java.util.Map.Entry<String, Integer> e : counts.entrySet()) {
+            if (top == null || e.getValue() > counts.get(top)) top = e.getKey();
+        }
+        return top;
+    }
+
     public static ItemStack create(UnderstudyData data) {
         List<PlaybillEntry> bill = data.playbill;
         SimpleDateFormat fmt = new SimpleDateFormat("MMM d, HH:mm");
@@ -29,7 +84,9 @@ public final class PlaybillBook {
         pages.add(Filterable.passThrough(Component.literal("PLAYBILL\n\nEvery time the Understudy went on in someone's place.\n\n"
                 + bill.size() + " entr" + (bill.size() == 1 ? "y" : "ies") + ".\n" + run
                 + "\n\nThank you for rehearsing with me.")));
-        int start = Math.max(0, bill.size() - (MAX_PAGES - 1));
+        String awards = awards(data);
+        if (awards != null) pages.add(Filterable.passThrough(Component.literal(awards)));
+        int start = Math.max(0, bill.size() - (MAX_PAGES - pages.size()));
         for (PlaybillEntry e : bill.subList(start, bill.size())) {
             StringBuilder page = new StringBuilder();
             page.append(fmt.format(new Date(e.timeMillis()))).append("\n\nPlayed: ").append(e.castName())

@@ -20,6 +20,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceKey;
@@ -84,7 +85,9 @@ public class Director {
     private final List<Scheduled> scheduled = new ArrayList<>();
     private long ticks;
     @Nullable private Performance show;
+    private final Illusions illusions = new Illusions();
     private final SplitCast splitCast = new SplitCast(this);
+    private final Contradictions contradictions = new Contradictions(this);
     private final Traps traps = new Traps(this);
     private final Ambience ambience = new Ambience(this);
     private final CallLearner callLearner = new CallLearner();
@@ -92,6 +95,8 @@ public class Director {
     private final Apparitions apparitions = new Apparitions(this);
     private final Insomnia insomnia = new Insomnia(this);
     private final Tension tension = new Tension(this);
+    private final Cues cues = new Cues(this);
+    private final Programme programme = new Programme(this);
     @Nullable private Lure lure;
     private final Map<UUID, ArrayDeque<TrailPoint>> trails = new HashMap<>();
 
@@ -103,6 +108,7 @@ public class Director {
     public Director(MinecraftServer server) {
         this.server = server;
         this.data = UnderstudyData.get(server);
+        data.playbillListener = programme::onPlaybill;
         Voice.clearConsent();
         Voice.CLIPS.load(voiceDir());
         for (CastMember m : data.cast.values()) Voice.setConsent(m.id, m.isCast() && m.voiceConsent);
@@ -119,6 +125,26 @@ public class Director {
 
     public MinecraftServer server() {
         return server;
+    }
+
+    Tension tension() {
+        return tension;
+    }
+
+    public Cues cues() {
+        return cues;
+    }
+
+    Programme programme() {
+        return programme;
+    }
+
+    Contradictions contradictions() {
+        return contradictions;
+    }
+
+    public Illusions illusions() {
+        return illusions;
     }
 
     public SplitCast splitCast() {
@@ -156,7 +182,7 @@ public class Director {
 
     /** True if {@code id} is already in the middle of something (a lure, a scene, an echo, something behind them). */
     boolean involved(UUID id) {
-        return (lure != null && lure.targetId.equals(id)) || splitCast.involves(id) || ambience.targets(id)
+        return contradictions.involves(id) || (lure != null && lure.targetId.equals(id)) || splitCast.involves(id) || ambience.targets(id)
                 || apparitions.involves(id);
     }
 
@@ -221,9 +247,11 @@ public class Director {
         if (ticks % 10 == 0) recordTrails();
         if (ticks % 20 == 0) learnCalls();
         traps.tick();
+        contradictions.tick();
         ambience.tick();
         apparitions.tick();
         insomnia.tick();
+        cues.tick();
         if (lure != null && !lure.tick()) lure = null;
         if (show != null) {
             tickShow(show);
@@ -282,7 +310,10 @@ public class Director {
     }
 
     public void onPlayerJoined(ServerPlayer player) {
+        // Xaero's minimap reads this code: no entity radar, no cave mode. The rest of the line is all anyone sees.
+        if (data.fairPlay) player.sendSystemMessage(Component.literal("\u00a7f\u00a7a\u00a7i\u00a7r\u00a7x\u00a7a\u00a7e\u00a7r\u00a7o\u00a78\u00a7oThe theatre is open."));
         traps.onPlayerJoined(player.getUUID());
+        programme.onJoin(player);
         if (data.recast.containsKey(player.getUUID()) && !(huntActive() && show.hunt.isRecast(player.getUUID()))) {
             schedule(20, () -> {
                 ServerPlayer p = server.getPlayerList().getPlayer(player.getUUID());
@@ -313,12 +344,15 @@ public class Director {
 
     public void onPlayerLeft(ServerPlayer player) {
         UUID id = player.getUUID();
+        illusions.clear(id, null);
+        contradictions.onPlayerLeft(id);
         splitCast.onPlayerLeft(id);
         traps.onPlayerLeft(id);
         ambience.onPlayerLeft(id);
         apparitions.onPlayerLeft(id);
         insomnia.onPlayerLeft(id);
         tension.onPlayerLeft(id);
+        cues.onPlayerLeft(id);
         trails.remove(id);
         if (lure != null && lure.targetId.equals(id)) {
             lure.finish("they left");
@@ -377,6 +411,7 @@ public class Director {
     }
 
     public void onBlockPlaced(ServerPlayer player, Block block, BlockPos pos) {
+        if (data.enabled) cues.onPlaced(player, block, pos);
         CastMember member = data.cast.get(player.getUUID());
         if (!data.enabled || member == null || !member.isCast()) return;
         member.addPlacement(BuiltInRegistries.BLOCK.getKey(block).toString(),
@@ -406,7 +441,15 @@ public class Director {
     }
 
     public void onDeath(LivingEntity entity) {
-        if (entity instanceof ServerPlayer player && huntActive()) show.hunt.onDeath(player);
+        if (entity instanceof ServerPlayer player) {
+            illusions.clear(player.getUUID(), null);
+            if (huntActive()) show.hunt.onDeath(player);
+        }
+    }
+
+    /** Changing dimension: anything that was only on their screen is gone. */
+    public void onChangedDimension(ServerPlayer player) {
+        illusions.clear(player.getUUID(), null);
     }
 
     public void onRespawn(ServerPlayer player) {
@@ -605,7 +648,13 @@ public class Director {
                     .toList();
         }
         if (candidates.isEmpty()) return;
-        startStandIn(candidates.get(random.nextInt(candidates.size())), false, finaleDue);
+        // "Previously on...": the promised part goes first.
+        CastMember pick = candidates.stream().filter(m -> m.id.equals(data.nextRole)).findFirst()
+                .orElse(candidates.get(random.nextInt(candidates.size())));
+        if (startStandIn(pick, false, finaleDue) == null && pick.id.equals(data.nextRole)) {
+            data.nextRole = null;
+            data.setDirty();
+        }
     }
 
     /** @return null on success, or why the Understudy couldn't go on. */
@@ -738,6 +787,13 @@ public class Director {
         if (s.body.isRemoved()) {
             endShow("vanished");
             return;
+        }
+        if (!s.memberOnline && !s.identityDropped && ticks % 100 == 0) {
+            // Drift like a real connection, now and then a spike.
+            int drift = random.nextInt(11) - 5;
+            s.latency = Mth.clamp(s.latency + drift, 15, 110);
+            int shown = random.nextInt(25) == 0 ? s.latency + 60 + random.nextInt(80) : s.latency;
+            server.getPlayerList().broadcastAll(FakePresence.latencyUpdate(s.member, shown));
         }
         if (s.hunt != null) {
             s.hunt.tick();
@@ -947,6 +1003,8 @@ public class Director {
     /** Wrong accusation: the real friend glows, the accuser hears applause, and the Understudy comes back sooner. */
     public void onSpotlightWrong(ServerPlayer accuser, ServerPlayer accused) {
         if (!data.enabled) return;
+        // Mid-cue: they really were up to something. No applause for the Understudy.
+        if (cues.caught(accuser, accused)) return;
         if (huntActive()) show.hunt.onWrongSpotlight();
         accused.addEffect(new MobEffectInstance(MobEffects.GLOWING, 200, 0, false, false));
         accuser.sendSystemMessage(Component.literal("Somewhere, someone is clapping.")
@@ -1053,6 +1111,12 @@ public class Director {
         return java.util.Arrays.stream(Insomnia.Kind.values()).map(Insomnia.Kind::id).toList();
     }
 
+    /** Stage-manager cue: the comedy beat (a bow, or a dance behind their back). */
+    @Nullable
+    public String cueComedy(ServerPlayer target) {
+        return contradictions.comedy(target.getUUID());
+    }
+
     /** Stage-manager cue: one scare, now. */
     @Nullable
     public String cueScare(ServerPlayer target, String id) {
@@ -1085,6 +1149,11 @@ public class Director {
     }
 
     /** A player hit or clicked a block: per-viewer fake blocks dissolve when touched. */
+    /** One player hit another (PvP on or off): a cue might be watching for it. */
+    public void onPlayerHit(ServerPlayer attacker, ServerPlayer victim) {
+        if (data.enabled) cues.onHit(attacker, victim);
+    }
+
     public void onTouchBlock(ServerPlayer player, BlockPos pos) {
         splitCast.onTouchBlock(player, pos);
         traps.onTouchBlock(player, pos);

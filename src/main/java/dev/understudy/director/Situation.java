@@ -14,6 +14,8 @@ final class Situation {
     boolean alone;
     /** Someone within 16 blocks. */
     boolean friendClose;
+    /** Another cast member is right here with them (within 12 blocks): one of two can be shown something. */
+    boolean companionCast;
     boolean underground;
     /** Hardly any light where their eyes are. */
     boolean dark;

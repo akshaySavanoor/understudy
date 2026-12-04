@@ -14,8 +14,10 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
@@ -113,6 +115,19 @@ public class UnderstudyMod implements ModInitializer {
                 director.onTouchBlock(sp, hit.getBlockPos());
             }
             return InteractionResult.PASS;
+        });
+
+        // Cue cards watch for a tap on the shoulder (fires with PvP off too).
+        AttackEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
+            if (director != null && !level.isClientSide && player instanceof net.minecraft.server.level.ServerPlayer sp
+                    && entity instanceof net.minecraft.server.level.ServerPlayer victim) {
+                director.onPlayerHit(sp, victim);
+            }
+            return InteractionResult.PASS;
+        });
+
+        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
+            if (director != null) director.onChangedDimension(player);
         });
 
         // Some nights, you can't sleep.

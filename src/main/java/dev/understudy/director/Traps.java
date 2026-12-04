@@ -270,7 +270,7 @@ public final class Traps {
             BlockState real = level.getBlockState(wall);
             BlockState ore = real.is(Blocks.DEEPSLATE) || real.is(Blocks.TUFF) || wall.getY() < 0
                     ? Blocks.DEEPSLATE_DIAMOND_ORE.defaultBlockState() : Blocks.DIAMOND_ORE.defaultBlockState();
-            target.connection.send(new ClientboundBlockUpdatePacket(wall, ore));
+            director.illusions().show(target, wall, ore);
             bait = new Bait(target, level, wall, stand, director.ticks() + BAIT_TICKS, lethal, castName);
             dangerousThisSession.merge(target.getUUID(), 1, Integer::sum);
             return null;
@@ -326,7 +326,7 @@ public final class Traps {
         Bait b = bait;
         if (b == null) return;
         bait = null;
-        if (target != null) Stagecraft.resend(target, b.level, b.wall);
+        director.illusions().dispel(b.targetId, target, b.wall);
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), b.castName == null ? "nobody" : b.castName,
                 List.of(b.targetName), List.of(), 0, "only " + b.targetName + " (trap): " + outcome), false);
     }
@@ -358,15 +358,14 @@ public final class Traps {
             director.schedule(i * 6, () -> {
                 ServerPlayer t = director.server().getPlayerList().getPlayer(id);
                 if (t == null || t.level() != level) return;
-                t.connection.send(new ClientboundBlockUpdatePacket(pos, Blocks.AIR.defaultBlockState()));
+                director.illusions().show(t, pos, Blocks.AIR.defaultBlockState());
                 Stagecraft.soundFor(t, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, Vec3.atCenterOf(pos), 0.25F, 1.5F);
             });
         }
         List<BlockPos> restore = List.copyOf(out);
         director.schedule(LIGHTS_OUT_TICKS + out.size() * 6, () -> {
             ServerPlayer t = director.server().getPlayerList().getPlayer(id);
-            if (t == null || t.level() != level) return;
-            for (BlockPos pos : restore) Stagecraft.resend(t, level, pos);
+            for (BlockPos pos : restore) director.illusions().dispel(id, t, pos);
         });
         note(target, null, out.size() + " lights went out (only for them)");
         return null;

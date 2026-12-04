@@ -17,7 +17,7 @@ final class Performance {
     final UnderstudyEntity body;
     final long startTick;
     final int durationTicks;
-    final int latency;
+    int latency;
     final List<BlockPos> route;
     final BlockPos buildSite;
     final Set<String> witnesses = new LinkedHashSet<>();
