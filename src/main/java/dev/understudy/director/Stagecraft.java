@@ -76,6 +76,16 @@ public final class Stagecraft {
                 player.getRandom().nextLong()));
     }
 
+    /**
+     * Sends {@code player} the real block at {@code pos} again (undoing something only they saw). Skipped if the
+     * chunk has unloaded meanwhile: never load a chunk just for this, the client gets the real block when it reloads.
+     */
+    static void resend(ServerPlayer player, Level level, BlockPos pos) {
+        if (player.level() == level && level.isLoaded(pos)) {
+            player.connection.send(new net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(level, pos));
+        }
+    }
+
     /** The background music cuts out right before something happens. */
     static void stopMusic(ServerPlayer player) {
         player.connection.send(new ClientboundStopSoundPacket(null, SoundSource.MUSIC));

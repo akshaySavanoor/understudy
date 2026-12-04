@@ -166,6 +166,7 @@ final class Apparitions {
             body.revealTrueForm();
         }
         body.finalizeSpawn(level, level.getCurrentDifficultyAt(spot), MobSpawnType.COMMAND, null);
+        body.setNoAi(true);   // it never walks: it's simply further along your path whenever you look away
         place(body, spot, viewer);
         level.addFreshEntity(body);
         Apparition a = new Apparition(Kind.FOLLOWER, viewer, body, now, face == null ? null : face.name);
@@ -189,7 +190,6 @@ final class Apparitions {
     private void tickFollower(Apparition a, ServerPlayer viewer, long now) {
         UnderstudyEntity body = a.body;
         if (a.struck) return;
-        body.getNavigation().stop();
         if (now - a.start > FOLLOW_MAX_TICKS) {
             end("followed their path for a minute" + (a.hops > 0 ? ", " + a.hops + " steps closer" : ""));
             return;
@@ -242,7 +242,9 @@ final class Apparitions {
         Stagecraft.soundFor(viewer, SoundEvents.BELL_RESONATE, SoundSource.HOSTILE, body.getEyePosition(), 1.0F, 0.5F);
         viewer.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 50, 0, false, false));
         if (a.kind == Kind.FOLLOWER) viewer.connection.send(new ClientboundHurtAnimationPacket(viewer.getId(), 180F));
-        director.schedule(8, () -> end(outcome));
+        director.schedule(8, () -> {
+            if (current == a) end(outcome);
+        });
     }
 
     private static void place(UnderstudyEntity body, BlockPos spot, ServerPlayer viewer) {

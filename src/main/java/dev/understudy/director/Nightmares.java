@@ -110,7 +110,8 @@ final class Nightmares {
             BlockState lower = level.getBlockState(door);
             director.schedule(70, () -> {
                 ServerPlayer v = director.server().getPlayerList().getPlayer(id);
-                if (v == null || v.level() != level || !(level.getBlockState(door).getBlock() instanceof DoorBlock)) return;
+                if (v == null || v.level() != level || !level.isLoaded(door)
+                        || !(level.getBlockState(door).getBlock() instanceof DoorBlock)) return;
                 v.connection.send(new ClientboundBlockUpdatePacket(door, lower.setValue(DoorBlock.OPEN, true)));
                 v.connection.send(new ClientboundBlockUpdatePacket(door.above(),
                         level.getBlockState(door.above()).setValue(DoorBlock.OPEN, true)));
@@ -119,8 +120,8 @@ final class Nightmares {
             director.schedule(70 + 100, () -> {
                 ServerPlayer v = director.server().getPlayerList().getPlayer(id);
                 if (v == null || v.level() != level) return;
-                v.connection.send(new ClientboundBlockUpdatePacket(level, door));
-                v.connection.send(new ClientboundBlockUpdatePacket(level, door.above()));
+                Stagecraft.resend(v, level, door);
+                Stagecraft.resend(v, level, door.above());
             });
             note(p, null, "someone knocked, and the door opened (only for them)");
         }
@@ -193,7 +194,7 @@ final class Nightmares {
                 ServerPlayer v = director.server().getPlayerList().getPlayer(id);
                 if (v == null || v.level() != level) return;
                 for (BlockPos l : lights) {
-                    if (step[1] == 1) v.connection.send(new ClientboundBlockUpdatePacket(level, l));
+                    if (step[1] == 1) Stagecraft.resend(v, level, l);
                     else v.connection.send(new ClientboundBlockUpdatePacket(l, Blocks.AIR.defaultBlockState()));
                 }
                 if (step[1] == 0) Stagecraft.soundFor(v, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, Vec3.atCenterOf(lights.get(0)), 0.15F, 1.8F);

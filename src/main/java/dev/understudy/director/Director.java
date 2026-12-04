@@ -726,7 +726,9 @@ public class Director {
     }
 
     static boolean standable(Level level, BlockPos feet) {
-        if (!level.isLoaded(feet)) return false;
+        // Only where entities actually move: with a low simulation distance (common on Aternos) a chunk can be loaded
+        // but frozen, and a body put there would just stand still.
+        if (level instanceof ServerLevel server ? !server.isPositionEntityTicking(feet) : !level.isLoaded(feet)) return false;
         return level.getBlockState(feet).getCollisionShape(level, feet).isEmpty()
                 && level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty()
                 && level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP);

@@ -124,6 +124,7 @@ final class Mischief {
         int opened = 0;
         for (BlockPos p : BlockPos.betweenClosed(site.offset(-10, -3, -10), site.offset(10, 4, 10))) {
             if (opened >= 2) break;
+            if (!level.isLoaded(p)) continue;
             BlockState s = level.getBlockState(p);
             if (s.getBlock() instanceof DoorBlock door && door.type().canOpenByHand()
                     && s.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER && !s.getValue(DoorBlock.OPEN)) {

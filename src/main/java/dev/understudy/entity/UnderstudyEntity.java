@@ -82,6 +82,7 @@ public class UnderstudyEntity extends PathfinderMob {
     public void setOnlyVisibleTo(UUID viewer) {
         onlyVisibleTo = viewer;
         setSilent(true);
+        blocksBuilding = false;   // nobody else is told it's there, so it mustn't stop them placing blocks
         if (getNavigation() instanceof GroundPathNavigation nav) nav.setCanOpenDoors(false);
     }
 
@@ -133,6 +134,24 @@ public class UnderstudyEntity extends PathfinderMob {
         return player.getUUID().equals(onlyVisibleTo);
     }
 
+    /** A private body never presses pressure plates or trips tripwires: other players would see the door open. */
+    @Override
+    public boolean isIgnoringBlockTriggers() {
+        return onlyVisibleTo != null || super.isIgnoringBlockTriggers();
+    }
+
+    /** ...and never sets off sculk sensors or wakes a warden. */
+    @Override
+    public boolean dampensVibrations() {
+        return onlyVisibleTo != null || super.dampensVibrations();
+    }
+
+    /** Other players' arrows would stop in mid-air on something they can't see. */
+    @Override
+    public boolean canBeHitByProjectile() {
+        return onlyVisibleTo == null && super.canBeHitByProjectile();
+    }
+
     @Override
     public boolean isPushable() {
         return onlyVisibleTo == null && super.isPushable();
@@ -159,7 +178,8 @@ public class UnderstudyEntity extends PathfinderMob {
         // /kill and the void still remove it; the Director notices it's gone and wraps up the scene.
         if (source.is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) return super.hurt(source, amount);
         // Only a player hitting it counts as being "touched". Falls, fire, cactus and stray arrows do nothing.
-        if (!level().isClientSide() && source.getEntity() instanceof net.minecraft.world.entity.player.Player) {
+        // A private body can only be touched by the one player who can see it (a friend's sweep attack doesn't count).
+        if (!level().isClientSide() && source.getEntity() instanceof ServerPlayer attacker && isVisibleTo(attacker)) {
             Director director = UnderstudyMod.director();
             if (director != null) director.onStandInTouched(this);
         }

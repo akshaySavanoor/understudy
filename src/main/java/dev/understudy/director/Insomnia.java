@@ -112,9 +112,16 @@ final class Insomnia {
         if (owns(body)) endVision();
     }
 
+    /**
+     * Which night it is. A night belongs to the day it started on, so 1 a.m. is still the same night: night N runs
+     * from noon of day N to noon of day N+1 (sleeping is only possible from dusk, ~12542, to dawn, ~23460).
+     */
+    static long night(long dayTime) {
+        return Math.floorDiv(dayTime - 12000L, 24000L);
+    }
+
     private long night() {
-        // A night belongs to the day it started on: after midnight it's still the same night.
-        return (director.server().overworld().getDayTime() + 6000L) / 24000L;
+        return night(director.server().overworld().getDayTime());
     }
 
     /** Stage-manager cue: the next time {@code p} tries to sleep, this happens. */
@@ -127,11 +134,12 @@ final class Insomnia {
     /** @return a reason they can't sleep, or null to let vanilla decide */
     @Nullable
     Player.BedSleepingProblem allowSleep(ServerPlayer p, BlockPos head) {
-        // Clicking a bed by day only sets the spawn point: nothing to do with sleep.
+        // Clicking a bed by day only sets the spawn point: nothing to do with sleep. Too far away: vanilla says so.
         if (!p.level().isNight() && !p.level().isThundering()) return null;
+        if (p.position().distanceTo(Vec3.atBottomCenterOf(head)) > 3.5) return null;
         long night = night();
         Sleepless s = sleepless.get(p.getUUID());
-        if (s != null && s.night() == night) return refuse(p, s.how());
+        if (s != null && s.night() == night) return refuse(p, head, s.how());
 
         Kind kind = armed.remove(p.getUUID());
         if (kind == null) kind = roll(p, night);
@@ -142,13 +150,13 @@ final class Insomnia {
                 if (!showInBed(p, head)) return null;
                 sleepless.put(p.getUUID(), new Sleepless(night, Kind.OCCUPIED));
                 note(p, "someone was asleep in their bed, wearing their face");
-                return refuse(p, Kind.OCCUPIED);
+                return refuse(p, head, Kind.OCCUPIED);
             }
             case MONSTERS -> {
                 sleepless.put(p.getUUID(), new Sleepless(night, Kind.MONSTERS));
                 director.nightmares().knock(p);
                 note(p, "couldn't sleep: \"monsters nearby\". There were none");
-                return refuse(p, Kind.MONSTERS);
+                return refuse(p, head, Kind.MONSTERS);
             }
             case WAKE -> {
                 wakeAt.put(p.getUUID(), director.ticks() + 50 + random.nextInt(30));
@@ -175,6 +183,15 @@ final class Insomnia {
             return r < 0.4F ? Kind.WAKE : r < 0.7F ? Kind.OCCUPIED : Kind.MONSTERS;
         }
         return random.nextBoolean() ? Kind.OCCUPIED : Kind.MONSTERS;
+    }
+
+    /**
+     * Fabric asks before vanilla sets the spawn point, so a refused night would otherwise not make this their bed.
+     * Set it the way vanilla does ("Respawn point set"), then refuse.
+     */
+    private static Player.BedSleepingProblem refuse(ServerPlayer p, BlockPos head, Kind how) {
+        p.setRespawnPosition(p.level().dimension(), head, p.getYRot(), false, true);
+        return refuse(p, how);
     }
 
     private static Player.BedSleepingProblem refuse(ServerPlayer p, Kind how) {
@@ -307,6 +324,8 @@ final class Insomnia {
         if (pos == null) return owner.getGameProfile().getName() + " hasn't slept in a bed (no respawn point).";
         ServerLevel level = director.server().getLevel(owner.getRespawnDimension());
         if (level == null) return "Their bed's dimension isn't loaded.";
+        // Never load chunks for this: if nobody has the bed's area loaded, it simply doesn't happen tonight.
+        if (!level.isLoaded(pos)) return "Their bed isn't in a loaded area right now (someone needs to be within view distance of it).";
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof BedBlock)) return "Their respawn point isn't a bed.";
         if (state.getValue(BedBlock.OCCUPIED)) return "Someone is sleeping in it.";
@@ -328,7 +347,6 @@ final class Insomnia {
             if (m.id.equals(owner.getUUID()) || !m.isCast()) continue;
             for (CastMember.BuildSite site : m.buildSites) {
                 if (!site.dimension().equals(dim)) continue;
-                level.getChunk(site.pos().getX() >> 4, site.pos().getZ() >> 4);
                 BlockPos c = Mischief.findContainer(level, site.pos(), 10, false, random);
                 if (c != null && hasRoom(level, c)) {
                     chestPos = c;
@@ -339,9 +357,6 @@ final class Insomnia {
             if (chestPos != null) break;
         }
         if (chestPos == null) {
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) level.getChunk((head.getX() >> 4) + dx, (head.getZ() >> 4) + dz);
-            }
             BlockPos c = Mischief.findContainer(level, head, 24, false, random);
             if (c != null && !c.closerThan(head, 6) && hasRoom(level, c)) {
                 chestPos = c;

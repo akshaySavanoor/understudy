@@ -81,7 +81,8 @@ final class Tension {
                 }
             }
             d.done(want, done, now, pacing, random);
-            if (done != null) nextAnyScare = now + Math.max(100, pacing.buildGapTicks() / 3);
+            // A short stagger so two players' scares don't land in the same second. Each player's own pacing does the rest.
+            if (done != null) nextAnyScare = now + 100;
         }
     }
 

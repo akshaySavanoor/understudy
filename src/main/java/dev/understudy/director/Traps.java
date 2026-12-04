@@ -299,7 +299,7 @@ public final class Traps {
         Bait b = bait;
         if (b == null) return;
         bait = null;
-        if (target != null && target.level() == b.level) target.connection.send(new ClientboundBlockUpdatePacket(b.level, b.wall));
+        if (target != null) Stagecraft.resend(target, b.level, b.wall);
         director.data().addPlaybill(new PlaybillEntry(System.currentTimeMillis(), b.castName == null ? "nobody" : b.castName,
                 List.of(b.targetName), List.of(), 0, "only " + b.targetName + " (trap): " + outcome), false);
     }
@@ -339,7 +339,7 @@ public final class Traps {
         director.schedule(LIGHTS_OUT_TICKS + out.size() * 6, () -> {
             ServerPlayer t = director.server().getPlayerList().getPlayer(id);
             if (t == null || t.level() != level) return;
-            for (BlockPos pos : restore) t.connection.send(new ClientboundBlockUpdatePacket(level, pos));
+            for (BlockPos pos : restore) Stagecraft.resend(t, level, pos);
         });
         note(target, null, out.size() + " lights went out (only for them)");
         return null;

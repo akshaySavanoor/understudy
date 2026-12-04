@@ -246,7 +246,7 @@ public final class SplitCast {
         // The real world never changed. Clicking it makes the server resend the truth; otherwise it fades later.
         director.schedule(EVIDENCE_LIFETIME_TICKS, () -> {
             ServerPlayer v = director.server().getPlayerList().getPlayer(viewerId);
-            if (v != null && v.level() == level) v.connection.send(new ClientboundBlockUpdatePacket(level, placed));
+            if (v != null) Stagecraft.resend(v, level, placed);
         });
         record(member, viewer.getGameProfile().getName(), List.of(), 1, Kind.EVIDENCE,
                 "a block only they could see at " + placed.toShortString());

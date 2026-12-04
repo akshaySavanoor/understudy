@@ -82,7 +82,8 @@ final class Dread {
                 }
                 if (s.sleeping || s.hostileNear) return Want.NOTHING;
                 boolean ready = builds >= MAX_BUILDS || (builds >= MIN_BUILDS && level >= PEAK_AT);
-                if (ready && !s.lowHealth) {
+                if (ready && s.lowHealth) return Want.NOTHING;   // wait for them to heal, then the peak
+                if (ready) {
                     enter(Phase.PEAK, now);
                     nextScare = now;
                 } else if (now >= nextScare) {
