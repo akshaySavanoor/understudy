@@ -15,6 +15,17 @@ Minecraft Java **1.21.1** · **Fabric** · server and every player · version 0.
 > Weeks later, the four of you are in a cave together when your heartbeat starts. The torches burn low and die
 > as it races. One of you is not one of you.
 
+**Status:** playable alpha, tested with unit tests and server bots. It has not been published on Modrinth or CurseForge,
+so build the jar from source (see [For developers](#12-for-developers)).
+
+**Built with:** Java 21, Fabric and Mixin, Gradle, JUnit 5, and Node.js with mineflayer for end-to-end tests.
+
+**Engineering highlights**
+- Pacing, save data and chat selection are mostly plain Java, so unit tests cover them without starting Minecraft.
+- Per-viewer packets let one player see a scene that nobody else receives. The bot tests check both sides.
+- Moving a player's items is recorded before it happens, so a crash cannot lose them.
+- Learning is opt-in, data stays in the world folder, and any player can delete theirs with one command.
+
 ---
 
 ## Contents
@@ -288,7 +299,8 @@ Simple Voice Chat if you only installed it for Understudy.
 ## 4. Host a server
 
 ### A. Your own computer (testing, or friends on the same Wi-Fi)
-Use the **play kit** (`Understudy-Play-Kit.zip`). It contains a ready server folder with the mods.
+These steps use the play kit (`Understudy-Play-Kit.zip`), a ready server folder that is shared with testers and is not in
+this repository. Without it, set up a Fabric 1.21.1 server and put the two jars from §3 in its `mods` folder.
 
 1. Install **Java 21**: <https://adoptium.net/temurin/releases/?version=21>. On Windows choose the `.msi` and tick
    "Add to PATH".
@@ -629,4 +641,5 @@ each bot actually received. `node run.js "name,name"` runs only matching tests (
 
 ---
 
-MIT License · Understudy is an original mod and is not affiliated with or based on any other game or mod.
+By Akshay ([@akshaySavanoor](https://github.com/akshaySavanoor)) · [MIT License](LICENSE) · Not an official Minecraft
+product. Not approved by or associated with Mojang or Microsoft. Understudy is an original mod and is not affiliated with or based on any other game or mod.
