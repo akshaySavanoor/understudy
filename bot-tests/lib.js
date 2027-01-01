@@ -10,7 +10,7 @@ const { Vec3 } = require('vec3');
 
 const ROOT = __dirname;
 const SERVER = path.join(ROOT, 'server');
-const JAVA = path.join(ROOT, '..', '..', '.tools', 'jdk-21.0.13.1+2', 'Contents', 'Home', 'bin', 'java');
+const JAVA = process.env.UNDERSTUDY_JAVA || path.join(ROOT, '..', '..', '.tools', 'jdk-21.0.13.1+2', 'Contents', 'Home', 'bin', 'java');
 const PORT = Number(process.env.UNDERSTUDY_BOT_PORT || 25599);
 const VERSION = '1.21.1';
 const mcData = require('minecraft-data')(VERSION);

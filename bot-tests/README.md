@@ -5,7 +5,7 @@ mod, builds a test cave and base with commands, and connects two [mineflayer](ht
 bots: **Alex** (the target) and **Sam** (the friend). It cues every scare and checks what each bot actually received:
 block changes, sounds, bodies, chat, titles, items. Sam must receive nothing private.
 
-What it can't judge: how things look and feel on screen, and Simple Voice Chat audio (bots have no voice client).
+What it can't judge: how things look and feel on screen.
 
 ## Setup (once)
 
@@ -13,7 +13,7 @@ What it can't judge: how things look and feel on screen, and Simple Voice Chat a
 cd bot-tests
 npm install
 # server/ needs a Fabric 1.21.1 server: fabric-server-launch.jar, .fabric/, libraries/, versions/, config/,
-# and mods/ with fabric-api and (optionally) voicechat. The understudy jar is copied in on every run.
+# and mods/ with fabric-api. The understudy jar is copied in on every run.
 ```
 
 ## Run
@@ -26,4 +26,4 @@ VERBOSE=1 node run.js evidence      # also print the server log
 ```
 
 Results: console, `out/results.json`, `out/server.log`. A fresh world is generated every run (flat, seed 1).
-Uses ports 25599 (game) and 24499 (voice).
+Uses port 25599. Set `UNDERSTUDY_JAVA` to the path of a Java 21 `java` binary.
