@@ -911,6 +911,9 @@ async function duesFixture(ledger, extra = {}) {
     await S.cmd('gamerule doDaylightCycle false');
     if (!extra.danger) await S.cmd('understudy danger off');
     await S.cmd('clear Alex');
+    // Dues never strikes a badly hurt player, and an earlier test may have left Alex hurt.
+    await S.cmd('effect give Alex minecraft:instant_health 1 10 true');
+    await S.cmd('effect give Alex minecraft:saturation 1 10 true');
 }
 function readSaved() {
     return nbt.simplify(nbt.parseUncompressed(zlib.gunzipSync(fs.readFileSync(savedData))));
